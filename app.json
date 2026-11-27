@@ -1,7 +1,31 @@
 {
   "expo": {
-    "name": "Reminderapp",
-    "slug": "Reminderapp",
+    "name": "Lilac",
+    "slug": "lilac",
+    "scheme": "lilac",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "color": "#56245A",
+          "enableRemoteNotifications": false,
+          "sounds": [
+            "./assets/reminder-sounds/lilac_chime.wav",
+            "./assets/reminder-sounds/lilac_droplet.wav",
+            "./assets/reminder-sounds/lilac_soft_bell.wav"
+          ]
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
+    ],
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,6 +34,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.t3apps.lilac",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -20,6 +45,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "fb0c2aa2-67ad-4846-a20c-f2daf83572bf"
+      }
+    },
+    "owner": "t3apps"
   }
 }
