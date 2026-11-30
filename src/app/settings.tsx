@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { activityInk as ink, activityMuted as muted, activityRule as rule, activitySand as sand, activitySerif as serif } from '../activity-header';
 import { formatWaterAmount, parseWaterAmount, waterAmountError, waterAmountInput, type WaterUnit } from '../hydration-preferences';
+import { AppTabs } from '../app-tabs';
 import { DrinkSizesSheet } from '../drink-sizes-sheet';
 import { VESSELS } from '../hydration-log';
 import { useHydrationData } from '../hydration-provider';
@@ -44,13 +45,6 @@ export default function SettingsRoute() {
     setError(undefined);
   }
 
-  function goBack() {
-    setEditor(undefined);
-    setError(undefined);
-    setGenderError(undefined);
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-  }
 
   async function save(write: () => Promise<void>, failureMessage: string, target: 'editor' | 'gender' = 'editor') {
     if (pending.current) return;
@@ -92,9 +86,6 @@ export default function SettingsRoute() {
       <Image accessible={false} pointerEvents="none" source={require('../../assets/activity/shoreline.png')} resizeMode="stretch" style={styles.shoreline} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.body}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to Hydration" onPress={goBack} style={styles.back}>
-            <Text accessible={false} style={styles.backIcon}>←</Text>
-          </Pressable>
           <Text accessibilityRole="header" style={styles.title}>Settings</Text>
           <Text accessibilityRole="header" style={styles.heading}>Hydration</Text>
           <View style={styles.card}>
@@ -225,6 +216,7 @@ export default function SettingsRoute() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <AppTabs selected="settings" />
       {editingSizes && vesselSizes && (
         <DrinkSizesSheet sizes={vesselSizes} unit={unit} onSave={updateVesselSizes} onClose={() => setEditingSizes(false)} />
       )}
@@ -301,9 +293,7 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   shoreline: { position: 'absolute', top: 0, width: '100%', height: 150, opacity: 0.8 },
   content: { alignSelf: 'center', width: '100%', maxWidth: 600, paddingHorizontal: 20, paddingBottom: 28 },
-  back: { width: 44, height: 44, justifyContent: 'center', marginTop: 4 },
-  backIcon: { color: ink, fontSize: 28 },
-  title: { color: ink, fontFamily: serif, fontSize: 46, marginTop: 6, marginBottom: 34 },
+  title: { color: ink, fontFamily: serif, fontSize: 46, marginTop: 24, marginBottom: 34 },
   heading: { color: ink, fontFamily: serif, fontSize: 26, marginBottom: 14, marginHorizontal: 8 },
   profileHeading: { marginTop: 22 },
   card: { borderWidth: 1, borderColor: rule, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.24)', overflow: 'hidden' },

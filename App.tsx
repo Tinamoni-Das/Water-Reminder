@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   type LayoutRectangle,
@@ -54,11 +53,6 @@ export default function App() {
               <Text accessibilityLiveRegion="polite" style={styles.errorText}>{error}</Text>
             )}
           </View>
-          <View style={styles.topActions}>
-            <Pressable accessibilityLabel="Settings" accessibilityRole="button" onPress={() => router.navigate('/settings')} style={styles.settingsButton}>
-              <Text accessible={false} style={styles.gear}>⚙</Text>
-            </Pressable>
-          </View>
         </View>
         <View
           pointerEvents="none"
@@ -66,20 +60,7 @@ export default function App() {
           onLayout={({ nativeEvent }) => setArtworkStage(nativeEvent.layout)}
         />
         <View style={styles.bottomArea}>
-          <View style={styles.drinkHeader}>
-            <Text style={styles.drinkHeading}>Add a drink</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Edit drink sizes"
-              disabled={!vesselSizes}
-              hitSlop={8}
-              onPress={() => setEditingSizes(true)}
-              style={({ pressed }) => [styles.editSizes, pressed && styles.editPressed]}
-            >
-              <Text accessible={false} style={styles.editIcon}>✎</Text>
-              <Text style={styles.editText}>Edit sizes</Text>
-            </Pressable>
-          </View>
+          <Text accessibilityRole="header" style={styles.drinkHeading}>Add a drink</Text>
           <DrinkButtons
             sizes={vesselSizes}
             unit={unit}
@@ -87,6 +68,17 @@ export default function App() {
             onAdd={(vessel) => void addWater(vessel)}
             onEdit={() => setEditingSizes(true)}
           />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit drink sizes"
+            disabled={!vesselSizes}
+            hitSlop={6}
+            onPress={() => setEditingSizes(true)}
+            style={({ pressed }) => [styles.editSizes, pressed && styles.editPressed]}
+          >
+            <Text accessible={false} style={styles.editIcon}>✎</Text>
+            <Text style={styles.editText}>Edit drink sizes</Text>
+          </Pressable>
           <AppTabs selected="hydration" />
         </View>
         <UndoToast
@@ -155,22 +147,6 @@ const styles = StyleSheet.create({
     color: '#8E3546',
     fontSize: 13,
   },
-  gear: {
-    color: '#4B235D',
-    fontSize: 28,
-    lineHeight: 32,
-  },
-  settingsButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topActions: {
-    alignItems: 'flex-end',
-    flexShrink: 1,
-    marginLeft: 8,
-  },
   artworkStage: {
     flex: 1,
   },
@@ -178,28 +154,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 14,
   },
-  drinkHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    alignSelf: 'stretch',
-    marginBottom: 8,
-    paddingHorizontal: 4,
-  },
   drinkHeading: {
+    marginBottom: 10,
     color: '#4B235D',
-    fontSize: 15,
-    fontWeight: '700',
-    textShadowColor: 'rgba(255, 249, 245, 0.9)',
-    textShadowRadius: 6,
+    fontSize: 20,
+    fontWeight: '800',
+    textAlign: 'center',
+    textShadowColor: 'rgba(255, 249, 245, 0.95)',
+    textShadowRadius: 8,
   },
   editSizes: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    minHeight: 32,
-    paddingHorizontal: 12,
-    borderRadius: 16,
+    gap: 6,
+    minHeight: 36,
+    marginTop: 10,
+    paddingHorizontal: 16,
+    borderRadius: 18,
     backgroundColor: 'rgba(255, 249, 245, 0.92)',
     borderWidth: 1,
     borderColor: 'rgba(75, 35, 93, 0.14)',
@@ -209,11 +180,11 @@ const styles = StyleSheet.create({
   },
   editIcon: {
     color: '#6F3676',
-    fontSize: 15,
+    fontSize: 16,
   },
   editText: {
     color: '#6F3676',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
 });

@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
   slot: { flex: 1 },
   button: {
     alignItems: 'center',
-    minHeight: 84,
+    minHeight: 92,
     paddingTop: 10,
     paddingBottom: 8,
     borderRadius: 20,
@@ -119,8 +119,8 @@ const styles = StyleSheet.create({
   },
   cooling: { opacity: 0.6 },
   glyph: { height: 30, justifyContent: 'flex-end', alignItems: 'center' },
-  name: { marginTop: 4, color: ink, fontSize: 14, fontWeight: '700' },
-  amount: { color: '#765781', fontSize: 13, fontWeight: '600' },
+  name: { marginTop: 5, color: ink, fontSize: 17, fontWeight: '800' },
+  amount: { marginTop: 1, color: '#765781', fontSize: 15, fontWeight: '600' },
 });
 
 const outline = { borderWidth: 2, borderColor: ink, overflow: 'hidden' as const, justifyContent: 'flex-end' as const };
