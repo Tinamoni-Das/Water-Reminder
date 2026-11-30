@@ -6,8 +6,8 @@ import { useHydration } from './use-hydration';
 const HydrationContext = createContext<ReturnType<typeof useHydration> | null>(null);
 
 export function HydrationProvider({ children }: PropsWithChildren) {
-  const { onWaterLogged, setGoalStatus } = useReminderSettings();
-  const hydration = useHydration(onWaterLogged);
+  const { setGoalStatus } = useReminderSettings();
+  const hydration = useHydration();
   const { day, total, goalMl, preferences } = hydration;
   const reached = total === undefined || preferences === undefined ? undefined : total >= goalMl;
   useLayoutEffect(() => {

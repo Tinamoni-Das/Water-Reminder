@@ -6,18 +6,18 @@ import { activityContent, activityInk, activityMuted, activityRule, activitySand
 import { AppTabs } from '../app-tabs';
 import { ReminderEditor } from '../reminder-editor';
 import { useReminderSettings } from '../reminder-provider';
-import { formatReminderTime, formatRepeatDays, nextEligibleReminder, type Reminder } from '../reminder-schedule';
+import { formatFrequency, formatReminderTime, formatRepeatDays, nextEligibleReminder, reminderFrequencies, repeatingTimes, type Reminder } from '../reminder-schedule';
 import { ReminderSoundSettings } from '../reminder-sound-settings';
-import { ReminderTimerEditor, type TimerField } from '../reminder-timer-editor';
+import { ReminderTimerEditor } from '../reminder-timer-editor';
 
 const plum = '#56245A';
 const switchTrack = { false: '#C9BAC8', true: plum };
-const modes = [{ id: 'scheduled', label: 'Scheduled times' }, { id: 'timer', label: 'Timer' }] as const;
+const modes = [{ id: 'timer', label: 'Repeating' }, { id: 'scheduled', label: 'Exact times' }] as const;
 
 export default function RemindersRoute() {
   const { schedule, now, saving, error, save, retryLoad, pausedToday, delivery } = useReminderSettings();
   const [editing, setEditing] = useState<Reminder | 'new'>();
-  const [editingTimer, setEditingTimer] = useState<TimerField>();
+  const [editingTimer, setEditingTimer] = useState(false);
   const mode = schedule?.mode ?? 'scheduled';
   const timer = schedule?.timer;
   const reminders = schedule?.reminders.slice().sort((a, b) => a.minutes - b.minutes);
@@ -102,16 +102,36 @@ export default function RemindersRoute() {
           })}
         </View>
 
-        <Text accessibilityRole="header" style={[styles.heading, styles.scheduleHeading]}>{mode === 'timer' ? 'Timer' : 'Scheduled times'}</Text>
+        <Text accessibilityRole="header" style={[styles.heading, styles.scheduleHeading]}>{mode === 'timer' ? 'Repeating reminders' : 'Exact times'}</Text>
         {mode === 'timer' && timer && (
           <>
-            <TimerRow label="Repeat every" value={`${timer.intervalMinutes} min`} disabled={saving} onPress={() => setEditingTimer('interval')} />
             <TimerRow
-              label="Active hours"
+              label="From – to"
               value={`${formatReminderTime(timer.startMinutes)} – ${formatReminderTime(timer.endMinutes)}`}
               disabled={saving}
-              onPress={() => setEditingTimer('hours')}
+              onPress={() => setEditingTimer(true)}
             />
+            <Text style={styles.frequencyLabel}>How often</Text>
+            <View accessibilityRole="radiogroup" accessibilityLabel="How often" style={styles.frequencies}>
+              {reminderFrequencies.map((minutes) => {
+                const active = timer.intervalMinutes === minutes;
+                return (
+                  <Pressable
+                    key={minutes}
+                    accessibilityRole="radio"
+                    aria-checked={active}
+                    disabled={saving}
+                    onPress={() => void save((current) => ({ ...current, timer: { ...current.timer, intervalMinutes: minutes } }))}
+                    style={({ pressed }) => [styles.frequency, active && styles.activeFrequency, pressed && styles.pressed]}
+                  >
+                    <Text style={[styles.frequencyText, active && styles.activeFrequencyText]}>
+                      {minutes < 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TimerPreview times={repeatingTimes(timer)} frequency={formatFrequency(timer.intervalMinutes)} />
           </>
         )}
         {mode === 'scheduled' && reminders?.length === 0 && <Text style={styles.empty}>No reminder times yet.</Text>}
@@ -197,19 +217,35 @@ export default function RemindersRoute() {
       )}
       {timer && editingTimer && (
         <ReminderTimerEditor
-          field={editingTimer}
           timer={timer}
           saving={saving}
           storageError={error}
-          onClose={() => setEditingTimer(undefined)}
+          onClose={() => setEditingTimer(false)}
           onSave={async (updated) => {
             const unchanged = updated.intervalMinutes === timer.intervalMinutes
               && updated.startMinutes === timer.startMinutes && updated.endMinutes === timer.endMinutes;
-            if (unchanged || await save((current) => ({ ...current, timer: updated }))) setEditingTimer(undefined);
+            if (unchanged || await save((current) => ({ ...current, timer: updated }))) setEditingTimer(false);
           }}
         />
       )}
     </SafeAreaView>
+  );
+}
+
+/** Shows the exact times the repeating reminders will fire, so the window and frequency feel concrete. */
+function TimerPreview({ times, frequency }: { times: number[]; frequency: string }) {
+  const shown = times.length > 6 ? [...times.slice(0, 4), undefined, times[times.length - 1]] : times;
+  return (
+    <View style={styles.preview}>
+      <Text style={styles.previewTitle}>{frequency} · {times.length} reminder{times.length === 1 ? '' : 's'} a day</Text>
+      <View style={styles.previewTimes}>
+        {shown.map((minutes, index) => (
+          <Text key={index} style={minutes === undefined ? styles.previewGap : styles.previewTime}>
+            {minutes === undefined ? '…' : formatReminderTime(minutes)}
+          </Text>
+        ))}
+      </View>
+    </View>
   );
 }
 
@@ -230,6 +266,20 @@ function TimerRow({ label, value, disabled, onPress }: { label: string; value: s
 }
 
 const styles = StyleSheet.create({
+  frequencyLabel: { color: activityInk, fontSize: 16, fontWeight: '700', marginTop: 16, marginBottom: 8 },
+  frequencies: { flexDirection: 'row', gap: 8 },
+  frequency: {
+    flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 14, borderWidth: 1, borderColor: activityRule, backgroundColor: '#FFF9F5',
+  },
+  activeFrequency: { borderColor: plum, backgroundColor: plum },
+  frequencyText: { color: activityInk, fontSize: 16, fontWeight: '700' },
+  activeFrequencyText: { color: '#FFF' },
+  preview: { marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: '#EDDEEF', gap: 8 },
+  previewTitle: { color: activityInk, fontSize: 15, fontWeight: '700' },
+  previewTimes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  previewTime: { color: activityInk, fontSize: 14, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, backgroundColor: '#FFF9F5', overflow: 'hidden' },
+  previewGap: { color: activityMuted, fontSize: 14, paddingVertical: 4 },
   screen: { flex: 1, backgroundColor: activitySand },
   shoreline: { position: 'absolute', top: 0, width: '100%', height: 114 },
   content: { ...activityContent, paddingTop: 18 },

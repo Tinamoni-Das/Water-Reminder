@@ -16,6 +16,8 @@ import { formatWaterAmount } from './src/hydration-preferences';
 import { useHydrationData } from './src/hydration-provider';
 import { companionForProfile } from './src/profile';
 import { UndoToast } from './src/undo-toast';
+import { DAILY_LIMIT_ML } from './src/hydration-scene';
+import { OverLimitWarning } from './src/over-limit-warning';
 
 export default function App() {
   const {
@@ -26,6 +28,7 @@ export default function App() {
   const [artworkStage, setArtworkStage] = useState<LayoutRectangle>();
   const companion = companionForProfile(preferences?.profile);
   const remaining = total === undefined ? undefined : Math.max(goalMl - total, 0);
+  const overLimit = total !== undefined && total > DAILY_LIMIT_ML;
   const remainingLabel = remaining === undefined ? '-' : `${formatWaterAmount(remaining, unit)} remaining`;
 
   return (
@@ -46,7 +49,7 @@ export default function App() {
               {total === undefined ? '-' : formatWaterAmount(total, unit)}
             </Text>
             <Text style={styles.remainingValue}>
-              {remaining === 0 ? 'Goal reached' : remainingLabel}
+              {overLimit ? 'Over your daily limit' : remaining === 0 ? 'Goal reached' : remainingLabel}
             </Text>
             <Text style={styles.goalValue}>Goal: {formatWaterAmount(goalMl, unit)}</Text>
             {error && (
@@ -81,11 +84,13 @@ export default function App() {
           </Pressable>
           <AppTabs selected="hydration" />
         </View>
+        {overLimit && <OverLimitWarning unit={unit} top={(artworkStage?.y ?? 0) + 62} />}
         <UndoToast
           drink={lastAdded}
           count={undoCount}
           unit={unit}
           top={(artworkStage?.y ?? 0) + 6}
+          persist={overLimit}
           onUndo={() => void undoWater()}
         />
       </SafeAreaView>

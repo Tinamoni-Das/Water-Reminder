@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 
 import { localDay } from './hydration-log';
 import { supportsNativeReminders } from './reminder-notifications';
-import { nextEligibleReminder, restartTimerAfterDrink, restoreReminderSchedule, tomorrowStart, type ReminderSchedule } from './reminder-schedule';
+import { nextEligibleReminder, restoreReminderSchedule, tomorrowStart, type ReminderSchedule } from './reminder-schedule';
 import type { HydrationGoalStatus } from './use-reminder-delivery';
 
 const storageKey = 'lilac:reminder-schedule:v1';
@@ -102,25 +102,11 @@ export function useReminderSchedule(goal: HydrationGoalStatus | undefined) {
     setSaving(true);
     setError(undefined);
     try {
-      return await updateSchedule((current) => {
-        const next = update(current);
-        if (next.enabled && next.mode === 'timer' && (
-          !current.enabled || current.mode !== 'timer' || next.timer !== current.timer
-        )) return { ...next, timerStartedAt: Date.now() };
-        return next;
-      }, 'Could not save your reminder settings. Try again.');
+      return await updateSchedule(update, 'Could not save your reminder settings. Try again.');
     } finally {
       pending.current = false;
       setSaving(false);
     }
-  }
-
-  function onWaterLogged(loggedAt: Date) {
-    // Use the tap timestamp only after the water entry has been saved successfully.
-    void updateSchedule(
-      (current) => restartTimerAfterDrink(current, loggedAt.getTime()),
-      'Could not restart the hydration timer.',
-    );
   }
 
   function retryLoad() {
@@ -128,5 +114,5 @@ export function useReminderSchedule(goal: HydrationGoalStatus | undefined) {
     setLoadAttempt((attempt) => attempt + 1);
   }
 
-  return { schedule, now, saving, error, save, retryLoad, onWaterLogged, reminderDue, dismissReminder: () => setReminderDue(false) };
+  return { schedule, now, saving, error, save, retryLoad, reminderDue, dismissReminder: () => setReminderDue(false) };
 }

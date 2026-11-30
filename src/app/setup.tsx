@@ -1,306 +1,708 @@
-import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  BackHandler,
+  Easing,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { activityInk as ink, activityMuted as muted, activityRule as rule, activitySand as sand, activitySerif as serif } from '../activity-header';
-import { CompanionPortrait } from '../companion-portrait';
-import { parseWaterAmount, waterAmountError, waterAmountInput } from '../hydration-preferences';
+import { activitySerif as serif } from '../activity-header';
+import { CompanionFigure } from '../hydration-artwork';
+import { formatWaterAmount } from '../hydration-preferences';
 import { useHydrationData } from '../hydration-provider';
 import type { Companion } from '../hydration-scene';
-import { companionForProfile, parseProfileValue } from '../profile';
-import { ReminderEditor } from '../reminder-editor';
+import { companionForProfile, parseProfileValue, type Gender } from '../profile';
+import { clockDraft, ReminderClockInput, type ClockDraft } from '../reminder-clock-input';
 import { useReminderSettings } from '../reminder-provider';
-import { formatReminderTime, formatRepeatDays, setSetupReminder, type Reminder } from '../reminder-schedule';
+import {
+  formatFrequency,
+  formatReminderTime,
+  parseReminderTime,
+  reminderFrequencies,
+  repeatingTimes,
+  setRepeatingReminders,
+  type TimerSettings,
+} from '../reminder-schedule';
 
-const detailSteps = [
-  { id: 'name', title: 'Your name', label: 'Name', placeholder: 'Enter your name', inputMode: 'text' },
-  { id: 'age', title: 'Your age', label: 'Age', unit: 'years', placeholder: 'Enter your age', inputMode: 'numeric' },
-  { id: 'heightCm', title: 'Your height', label: 'Height', unit: 'cm', placeholder: 'Enter your height', inputMode: 'decimal' },
-  { id: 'weightKg', title: 'Your weight', label: 'Weight', unit: 'kg', placeholder: 'Enter your weight', inputMode: 'decimal' },
+const beach = require('../../assets/hydration/layers/beach.jpg');
+const nativeDriver = Platform.OS !== 'web';
+
+const steps = ['welcome', 'name', 'gender', 'character', 'body', 'goal', 'reminders', 'done'] as const;
+type Step = (typeof steps)[number];
+const questionCount = steps.length - 2;
+
+const ink = '#3E1C4C';
+const muted = '#6E5277';
+const plum = '#5B2A68';
+const card = 'rgba(255, 250, 247, 0.94)';
+
+const genders: { id: Gender; label: string }[] = [
+  { id: 'female', label: 'Female' },
+  { id: 'male', label: 'Male' },
+  { id: 'prefer-not-to-say', label: 'Prefer not to say' },
+];
+const characters: { id: Companion; label: string; tagline: string }[] = [
+  { id: 'female', label: 'Girl', tagline: 'Sunny & chill' },
+  { id: 'male', label: 'Boy', tagline: 'Wave rider' },
+];
+const bodyFields = [
+  { id: 'age', label: 'Age', unit: 'yrs', inputMode: 'numeric' },
+  { id: 'heightCm', label: 'Height', unit: 'cm', inputMode: 'decimal' },
+  { id: 'weightKg', label: 'Weight', unit: 'kg', inputMode: 'decimal' },
 ] as const;
-const welcomeStep = -1;
-const stepCount = detailSteps.length + 4;
-type Detail = (typeof detailSteps)[number]['id'];
-const companions = [{ id: 'female', label: 'Girl' }, { id: 'male', label: 'Boy' }] as const;
+type BodyField = (typeof bodyFields)[number]['id'];
+
+const GOAL_STEP_ML = 100;
+const GOAL_MIN_ML = 500;
+const GOAL_MAX_ML = 4500;
+
+/** About 35 mL per kg of body weight, rounded and kept in a sensible range. */
+function suggestedGoal(weightKg: number | undefined) {
+  if (!weightKg) return undefined;
+  return Math.min(4000, Math.max(1500, Math.round(weightKg * 35 / 50) * 50));
+}
 
 export default function SetupRoute() {
   const { preferences, goalMl, unit, completeSetup } = useHydrationData();
-  const { schedule, save: saveSchedule, error: scheduleError, delivery } = useReminderSettings();
+  const { schedule, save: saveSchedule, delivery } = useReminderSettings();
   const profile = preferences?.profile;
-  const [initial] = useState(() => ({
-    details: { name: profile?.name ?? '', age: String(profile?.age ?? ''), heightCm: String(profile?.heightCm ?? ''), weightKg: String(profile?.weightKg ?? '') },
-    goalMl,
-    goalInput: waterAmountInput(goalMl, unit),
-  }));
-  const [details, setDetails] = useState(initial.details);
-  const [goal, setGoal] = useState(initial.goalInput);
+  const [step, setStep] = useState<Step>('welcome');
+  const [name, setName] = useState(profile?.name ?? '');
+  const [gender, setGender] = useState<Gender | undefined>(profile?.gender);
   const [companion, setCompanion] = useState<Companion>(() => companionForProfile(profile));
-  const [step, setStep] = useState(welcomeStep);
+  const [body, setBody] = useState<Record<BodyField, string>>({
+    age: String(profile?.age ?? ''),
+    heightCm: String(profile?.heightCm ?? ''),
+    weightKg: String(profile?.weightKg ?? ''),
+  });
+  const [goal, setGoal] = useState(goalMl);
+  const [goalTouched, setGoalTouched] = useState(false);
+  const [timer, setTimer] = useState<TimerSettings>(() => schedule?.timer ?? { startMinutes: 8 * 60, endMinutes: 22 * 60, intervalMinutes: 60 });
+  const [start, setStart] = useState<ClockDraft>(() => clockDraft(timer.startMinutes));
+  const [end, setEnd] = useState<ClockDraft>(() => clockDraft(timer.endMinutes));
+  const [reminderSummary, setReminderSummary] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const [reminderEditorOpen, setReminderEditorOpen] = useState(false);
-  const [savingReminder, setSavingReminder] = useState(false);
-  const [savedReminder, setSavedReminder] = useState<Pick<Reminder, 'minutes' | 'days'>>();
-  const [notificationNotice, setNotificationNotice] = useState<string>();
   const pending = useRef(false);
 
-  const welcoming = step === welcomeStep;
-  const detail = detailSteps[step];
-  const reviewingGoal = step === detailSteps.length;
-  const choosingCompanion = step === detailSteps.length + 1;
-  const choosingReminder = step === detailSteps.length + 2;
-  const finishing = step === stepCount - 1;
-  const title = detail?.title ?? (welcoming ? 'Welcome to Lilac'
-    : reviewingGoal ? 'Daily water goal'
-    : choosingCompanion ? 'Choose your companion'
-    : choosingReminder ? 'Water reminders'
-    : 'You’re all set');
-  const primaryLabel = saving ? 'Saving…'
-    : welcoming ? 'Get started'
-    : finishing ? 'Start tracking'
-    : choosingReminder ? 'Set a reminder'
-    : 'Continue';
+  const index = steps.indexOf(step);
+  const weight = parseProfileValue('weightKg', body.weightKg) ?? undefined;
+  const suggestion = suggestedGoal(weight);
+  const displayName = name.trim();
+
+  function go(direction: 1 | -1) {
+    Keyboard.dismiss();
+    setError(undefined);
+    const next = steps[index + direction];
+    // Use the weight-based goal the first time someone reaches the goal step, unless they already set one.
+    if (next === 'goal' && !goalTouched && suggestion) setGoal(suggestion);
+    if (next) setStep(next);
+  }
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (pending.current) return true;
-      if (step === welcomeStep) return false;
-      setError(undefined);
-      setStep(step - 1);
+      if (step === 'welcome') return false;
+      go(-1);
       return true;
     });
     return () => subscription.remove();
-  }, [step]);
+  });
 
-  function moveTo(nextStep: number) {
-    Keyboard.dismiss();
-    setError(undefined);
-    setStep(nextStep);
+  function chooseGender(id: Gender) {
+    setGender(id);
+    if (id !== 'prefer-not-to-say') setCompanion(id);
   }
 
-  function editDetail(field: Detail, value: string) {
-    setDetails((current) => ({ ...current, [field]: value }));
-    setError(undefined);
-  }
-
-  async function enableReminder(minutes: number, days: number[]) {
-    if (pending.current) return;
-    pending.current = true;
-    setSavingReminder(true);
-    Keyboard.dismiss();
-    try {
-      if (delivery.supported && await delivery.enableDeviceNotifications() !== 'ready') {
-        setNotificationNotice('Notifications are off. You can enable them later in Reminders.');
-      } else {
-        const saved = await saveSchedule((current) => setSetupReminder(current, minutes, days));
-        if (!saved) return;
-        setSavedReminder({ minutes, days });
-        setNotificationNotice(undefined);
+  function continueFromBody() {
+    for (const field of bodyFields) {
+      if (parseProfileValue(field.id, body[field.id]) === null) {
+        setError(field.id === 'age' ? 'Enter your age in whole years, or leave it blank.' : `Enter a positive number for ${field.label.toLowerCase()}, or leave it blank.`);
+        return;
       }
-      setReminderEditorOpen(false);
-      moveTo(step + 1);
-    } finally {
-      pending.current = false;
-      setSavingReminder(false);
     }
+    go(1);
   }
 
-  async function continueSetup() {
+  function readWindow(): TimerSettings | undefined {
+    const startMinutes = parseReminderTime(start.hour, start.minute, start.period);
+    const endMinutes = parseReminderTime(end.hour, end.minute, end.period);
+    if (startMinutes === undefined || endMinutes === undefined) {
+      setError('Enter valid start and end times.');
+      return undefined;
+    }
+    if (startMinutes === endMinutes) {
+      setError('Choose different start and end times.');
+      return undefined;
+    }
+    return { ...timer, startMinutes, endMinutes };
+  }
+
+  async function enableReminders() {
     if (pending.current) return;
-    if (detail && detail.id !== 'name' && parseProfileValue(detail.id, details[detail.id]) === null) {
-      setError(detail.id === 'age' ? 'Enter age in whole years.' : 'Enter a positive number.');
-      return;
-    }
-
-    const target = goal.trim() === initial.goalInput ? initial.goalMl : parseWaterAmount(goal, unit);
-    if ((reviewingGoal || finishing) && target === undefined) {
-      setError(waterAmountError(unit));
-      return;
-    }
-    if (!finishing) {
-      moveTo(step + 1);
-      return;
-    }
-    if (target === undefined) return;
-
+    const window = readWindow();
+    if (!window) return;
     pending.current = true;
     setSaving(true);
-    setError(undefined);
     try {
-      await completeSetup({
-        name: details.name.trim() || undefined,
-        age: parseProfileValue('age', details.age) ?? undefined,
-        heightCm: parseProfileValue('heightCm', details.heightCm) ?? undefined,
-        weightKg: parseProfileValue('weightKg', details.weightKg) ?? undefined,
-        companion,
-      }, target);
-    } catch {
-      setError("Couldn't save your setup. Try again.");
+      if (delivery.supported && await delivery.enableDeviceNotifications() !== 'ready') {
+        setNotice('Notifications are off. You can turn them on later in Reminders.');
+      } else if (await saveSchedule((current) => setRepeatingReminders(current, window))) {
+        setTimer(window);
+        setNotice(undefined);
+        setReminderSummary(`${formatFrequency(window.intervalMinutes)}, ${formatReminderTime(window.startMinutes)} – ${formatReminderTime(window.endMinutes)}`);
+      } else {
+        setNotice('Couldn’t save your reminders. You can set them later in Reminders.');
+      }
+      go(1);
+    } finally {
       pending.current = false;
       setSaving(false);
     }
   }
 
+  async function finish() {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await completeSetup({
+        name: displayName || undefined,
+        gender,
+        companion,
+        age: parseProfileValue('age', body.age) ?? undefined,
+        heightCm: parseProfileValue('heightCm', body.heightCm) ?? undefined,
+        weightKg: weight,
+      }, goal);
+    } catch {
+      setError('Couldn’t save your setup. Try again.');
+      pending.current = false;
+      setSaving(false);
+    }
+  }
+
+  const previewTimes = (() => {
+    const startMinutes = parseReminderTime(start.hour, start.minute, start.period);
+    const endMinutes = parseReminderTime(end.hour, end.minute, end.period);
+    if (startMinutes === undefined || endMinutes === undefined || startMinutes === endMinutes) return undefined;
+    return repeatingTimes({ ...timer, startMinutes, endMinutes });
+  })();
+
+  if (step === 'welcome') return <Welcome onStart={() => go(1)} />;
+
   return (
-    <SafeAreaView style={styles.screen}>
-      <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
-        <ScrollView key={step} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-          {welcoming ? (
-            <Image
-              accessible={false}
-              pointerEvents="none"
-              source={require('../../assets/activity/shoreline.png')}
-              resizeMode="cover"
-              style={styles.shoreline}
-            />
-          ) : (
-            <View>
-              <Text style={styles.progressLabel}>Step {step + 1} of {stepCount}</Text>
-              <View accessible={false} style={styles.progress}>
-                {Array.from({ length: stepCount }, (_, index) => <View key={index} style={[styles.segment, index <= step && styles.filled]} />)}
-              </View>
-            </View>
-          )}
-          <View style={styles.question}>
-            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{title}</Text>
-            {welcoming && <Text style={styles.hint}>Track your water, set a daily goal, and choose when you’d like a reminder.</Text>}
-            {detail && (
-              <>
-                <Text style={styles.hint}>Optional</Text>
-                <View style={styles.inputRow}>
-                  <TextInput
-                    accessibilityLabel={detail.label}
-                    autoCapitalize={detail.id === 'name' ? 'words' : 'none'}
-                    autoComplete={detail.id === 'name' ? 'given-name' : 'off'}
-                    inputMode={detail.inputMode}
-                    placeholder={detail.placeholder}
-                    placeholderTextColor={muted}
-                    value={details[detail.id]}
-                    onChangeText={(value) => editDetail(detail.id, value)}
-                    onSubmitEditing={continueSetup}
-                    returnKeyType="next"
-                    style={styles.input}
-                  />
-                  {'unit' in detail && <Text style={styles.unit}>{detail.unit}</Text>}
-                </View>
-              </>
-            )}
-            {reviewingGoal && (
-              <>
-                <Text style={styles.hint}>You can change this in Settings anytime.</Text>
-                <View style={styles.inputRow}>
-                  <TextInput
-                    accessibilityLabel="Daily water goal"
-                    inputMode={unit === 'oz' ? 'decimal' : 'numeric'}
-                    value={goal}
-                    onChangeText={(value) => { setGoal(value); setError(undefined); }}
-                    onSubmitEditing={continueSetup}
-                    returnKeyType="next"
-                    selectTextOnFocus
-                    style={styles.input}
-                  />
-                  <Text style={styles.unit}>{unit}</Text>
-                </View>
-              </>
-            )}
-            {choosingCompanion && (
-              <View accessibilityRole="radiogroup" accessibilityLabel="Companion" style={styles.choices}>
-                {companions.map(({ id, label }) => (
-                  <Pressable
-                    key={id}
-                    accessibilityRole="radio"
-                    accessibilityLabel={label}
-                    aria-checked={companion === id}
-                    onPress={() => setCompanion(id)}
-                    style={({ pressed }) => [styles.choice, companion === id && styles.selected, pressed && styles.pressed]}
-                  >
-                    <CompanionPortrait companion={id} />
-                    <View style={styles.choiceLabel}>
-                      <View style={styles.radio}>{companion === id && <View style={styles.radioDot} />}</View>
-                      <Text style={styles.label}>{label}</Text>
-                    </View>
-                  </Pressable>
+    <View style={styles.screen}>
+      <Image accessible={false} source={beach} resizeMode="cover" style={StyleSheet.absoluteFill} />
+      <View style={styles.wash} />
+      <SafeAreaView style={styles.safe}>
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          {step !== 'done' && (
+            <View style={styles.topBar}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={saving} hitSlop={8} onPress={() => go(-1)} style={styles.backButton}>
+                <Text accessible={false} style={styles.backIcon}>‹</Text>
+              </Pressable>
+              <View accessible accessibilityLabel={`Step ${index} of ${questionCount}`} style={styles.dots}>
+                {Array.from({ length: questionCount }, (_, dot) => (
+                  <View key={dot} style={[styles.dot, dot < index && styles.dotDone, dot === index - 1 && styles.dotCurrent]} />
                 ))}
               </View>
-            )}
-            {choosingReminder && (savedReminder ? (
-              <Text style={styles.hint}>{formatReminderTime(savedReminder.minutes)} · {formatRepeatDays(savedReminder.days)}</Text>
-            ) : (
-              <Text style={styles.hint}>{schedule?.enabled && schedule.mode === 'timer'
-                ? 'Setting a time switches your reminders from Timer to Scheduled times.'
-                : 'Pick a time and the days you’d like a reminder to drink water.'}</Text>
-            ))}
-            {finishing && <Text style={styles.hint}>You can edit your profile and daily goal in Settings.</Text>}
-            {finishing && savedReminder && <Text style={styles.hint}>Reminder set for {formatReminderTime(savedReminder.minutes)} · {formatRepeatDays(savedReminder.days)}</Text>}
-            {finishing && notificationNotice && <Text accessibilityRole="alert" style={styles.hint}>{notificationNotice}</Text>}
-            {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          </View>
-          <View style={styles.actions}>
-            {detail && (
-              <Pressable accessibilityRole="button" onPress={() => { editDetail(detail.id, initial.details[detail.id]); moveTo(step + 1); }} style={({ pressed }) => [styles.skip, pressed && styles.pressed]}>
-                <Text style={styles.label}>Skip</Text>
-              </Pressable>
-            )}
-            {choosingReminder && (
-              <Pressable accessibilityRole="button" onPress={() => { setNotificationNotice(undefined); moveTo(step + 1); }} style={({ pressed }) => [styles.skip, pressed && styles.pressed]}>
-                <Text style={styles.label}>{savedReminder ? 'Continue' : 'Maybe later'}</Text>
-              </Pressable>
-            )}
-            <View style={styles.buttons}>
-              {!welcoming && (
-                <Pressable accessibilityRole="button" disabled={saving} onPress={() => moveTo(step - 1)} style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
-                  <Text style={styles.label}>Back</Text>
-                </Pressable>
-              )}
-              <Pressable accessibilityRole="button" disabled={saving} onPress={choosingReminder ? () => setReminderEditorOpen(true) : continueSetup} style={({ pressed }) => [styles.primary, (pressed || saving) && styles.pressed]}>
-                <Text style={styles.primaryLabel}>{primaryLabel}</Text>
-              </Pressable>
+              <View style={styles.backButton} />
             </View>
+          )}
+          <ScrollView key={step} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+            <SlideIn>
+              {step === 'name' && (
+                <Question emoji="👋" title="Hey there! What should we call you?" hint="Your beach buddy will cheer you on by name.">
+                  <TextInput
+                    accessibilityLabel="Your name"
+                    autoCapitalize="words"
+                    autoComplete="given-name"
+                    autoFocus
+                    placeholder="Your name"
+                    placeholderTextColor="#A48FAC"
+                    value={name}
+                    onChangeText={setName}
+                    onSubmitEditing={() => go(1)}
+                    returnKeyType="next"
+                    style={styles.bigInput}
+                  />
+                </Question>
+              )}
+              {step === 'gender' && (
+                <Question emoji="✨" title={displayName ? `Nice to meet you, ${displayName}!` : 'Nice to meet you!'} hint="How do you identify?">
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Gender" style={styles.options}>
+                    {genders.map((option) => (
+                      <Choice key={option.id} label={option.label} selected={gender === option.id} onPress={() => chooseGender(option.id)} />
+                    ))}
+                  </View>
+                </Question>
+              )}
+              {step === 'character' && (
+                <Question emoji="🏖️" title="Choose your character" hint="They’ll hang out on the beach and react as you drink.">
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Character" style={styles.characters}>
+                    {characters.map((option) => (
+                      <CharacterCard
+                        key={option.id}
+                        companion={option.id}
+                        label={option.label}
+                        tagline={option.tagline}
+                        selected={companion === option.id}
+                        onPress={() => setCompanion(option.id)}
+                      />
+                    ))}
+                  </View>
+                </Question>
+              )}
+              {step === 'body' && (
+                <Question emoji="📏" title="A little about you" hint="Optional. We use your weight to suggest a daily goal.">
+                  <View style={styles.bodyRow}>
+                    {bodyFields.map((field) => (
+                      <View key={field.id} style={styles.bodyField}>
+                        <Text style={styles.bodyLabel}>{field.label}</Text>
+                        <View style={styles.bodyInputRow}>
+                          <TextInput
+                            accessibilityLabel={`${field.label} in ${field.unit}`}
+                            inputMode={field.inputMode}
+                            placeholder="–"
+                            placeholderTextColor="#A48FAC"
+                            value={body[field.id]}
+                            onChangeText={(value) => { setBody((current) => ({ ...current, [field.id]: value })); setError(undefined); }}
+                            style={styles.bodyInput}
+                          />
+                          <Text style={styles.bodyUnit}>{field.unit}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                </Question>
+              )}
+              {step === 'goal' && (
+                <Question emoji="💧" title="Your daily water goal" hint="You can change it anytime in Settings.">
+                  <View style={styles.goalRow}>
+                    <RoundButton label="Lower goal" symbol="−" onPress={() => { setGoalTouched(true); setGoal((value) => Math.max(GOAL_MIN_ML, value - GOAL_STEP_ML)); }} />
+                    <Text accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={styles.goalValue}>{formatWaterAmount(goal, unit)}</Text>
+                    <RoundButton label="Raise goal" symbol="+" onPress={() => { setGoalTouched(true); setGoal((value) => Math.min(GOAL_MAX_ML, value + GOAL_STEP_ML)); }} />
+                  </View>
+                  {suggestion !== undefined && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => { setGoalTouched(true); setGoal(suggestion); }}
+                      style={[styles.suggestion, goal === suggestion && styles.suggestionActive]}
+                    >
+                      <Text style={styles.suggestionText}>
+                        {goal === suggestion ? '✓ ' : ''}Suggested for you: {formatWaterAmount(suggestion, unit)}
+                      </Text>
+                    </Pressable>
+                  )}
+                </Question>
+              )}
+              {step === 'reminders' && (
+                <Question emoji="⏰" title="When should we nudge you?" hint="We’ll remind you to sip regularly between these times.">
+                  <View style={styles.windowRow}>
+                    <View style={styles.windowField}>
+                      <Text style={styles.bodyLabel}>From</Text>
+                      <ReminderClockInput label="Start" value={start} disabled={saving} onChange={(value) => { setStart(value); setError(undefined); }} />
+                    </View>
+                    <View style={styles.windowField}>
+                      <Text style={styles.bodyLabel}>To</Text>
+                      <ReminderClockInput label="End" value={end} disabled={saving} onChange={(value) => { setEnd(value); setError(undefined); }} />
+                    </View>
+                  </View>
+                  <Text style={styles.bodyLabel}>How often</Text>
+                  <View accessibilityRole="radiogroup" accessibilityLabel="How often" style={styles.frequencies}>
+                    {reminderFrequencies.map((minutes) => (
+                      <Choice
+                        key={minutes}
+                        compact
+                        label={minutes < 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`}
+                        selected={timer.intervalMinutes === minutes}
+                        onPress={() => setTimer((current) => ({ ...current, intervalMinutes: minutes }))}
+                      />
+                    ))}
+                  </View>
+                  {previewTimes && (
+                    <Text style={styles.preview}>
+                      {previewTimes.length} reminder{previewTimes.length === 1 ? '' : 's'} a day · first at {formatReminderTime(previewTimes[0])}, last at {formatReminderTime(previewTimes[previewTimes.length - 1])}
+                    </Text>
+                  )}
+                </Question>
+              )}
+              {step === 'done' && (
+                <View style={styles.done}>
+                  <Bobbing><CompanionFigure companion={companion} pose="waist" height={250} /></Bobbing>
+                  <Text accessibilityRole="header" style={styles.doneTitle}>{displayName ? `You’re all set, ${displayName}!` : 'You’re all set!'}</Text>
+                  <View style={styles.summary}>
+                    <Text style={styles.summaryLine}>💧 Goal: {formatWaterAmount(goal, unit)} a day</Text>
+                    <Text style={styles.summaryLine}>⏰ {reminderSummary ?? 'Reminders off for now'}</Text>
+                  </View>
+                  {notice && <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text>}
+                </View>
+              )}
+              {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+            </SlideIn>
+          </ScrollView>
+          <View style={styles.footer}>
+            {step === 'reminders' ? (
+              <>
+                <PrimaryButton label={saving ? 'Saving…' : 'Turn on reminders'} disabled={saving} onPress={() => void enableReminders()} />
+                <TextButton label="Not now" disabled={saving} onPress={() => { setReminderSummary(undefined); setNotice(undefined); go(1); }} />
+              </>
+            ) : step === 'done' ? (
+              <PrimaryButton label={saving ? 'Saving…' : 'Start tracking'} disabled={saving} onPress={() => void finish()} />
+            ) : (
+              <>
+                <PrimaryButton label="Continue" disabled={saving} onPress={step === 'body' ? continueFromBody : () => go(1)} />
+                {(step === 'name' || step === 'gender' || step === 'body') && (
+                  <TextButton label="Skip" disabled={saving} onPress={() => { if (step === 'body') setBody({ age: '', heightCm: '', weightKg: '' }); go(1); }} />
+                )}
+              </>
+            )}
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-      {reminderEditorOpen && (
-        <ReminderEditor
-          initialTime={savedReminder}
-          submitLabel="Enable reminder"
-          saving={savingReminder}
-          storageError={scheduleError}
-          onClose={() => { if (!pending.current) setReminderEditorOpen(false); }}
-          onSave={enableReminder}
-        />
-      )}
-    </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function Welcome({ onStart }: { onStart: () => void }) {
+  return (
+    <View style={styles.screen}>
+      <Image accessible={false} source={beach} resizeMode="cover" style={StyleSheet.absoluteFill} />
+      <SafeAreaView style={styles.safe}>
+        <SlideIn distance={30}>
+          <View style={styles.welcomeTop}>
+            <Text accessibilityRole="header" style={styles.logo}>Lilac</Text>
+            <Text style={styles.tagline}>Your beach buddy for staying hydrated</Text>
+          </View>
+        </SlideIn>
+        <View style={styles.welcomeCast}>
+          <Bobbing delay={0}><CompanionFigure companion="female" pose="waist" height={230} /></Bobbing>
+          <Bobbing delay={700}><CompanionFigure companion="male" pose="waist" height={230} /></Bobbing>
+        </View>
+        <SlideIn distance={40} delay={150}>
+          <View style={styles.welcomeCard}>
+            <Text style={styles.welcomeHeadline}>Sip, splash, and watch the tide rise.</Text>
+            <Text style={styles.welcomeBody}>Every drink brings the ocean closer. Hit your goal and your buddy floats away happy.</Text>
+            <PrimaryButton label="Let’s dive in" onPress={onStart} />
+          </View>
+        </SlideIn>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function Question({ emoji, title, hint, children }: { emoji: string; title: string; hint: string; children: ReactNode }) {
+  return (
+    <View style={styles.card}>
+      <Text accessible={false} style={styles.emoji}>{emoji}</Text>
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{title}</Text>
+      <Text style={styles.hint}>{hint}</Text>
+      <View style={styles.answer}>{children}</View>
+    </View>
+  );
+}
+
+function Choice({ label, selected, compact = false, onPress }: { label: string; selected: boolean; compact?: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      aria-checked={selected}
+      onPress={onPress}
+      style={({ pressed }) => [styles.choice, compact && styles.choiceCompact, selected && styles.choiceSelected, pressed && styles.pressed]}
+    >
+      {!compact && <View style={[styles.radio, selected && styles.radioSelected]}>{selected && <View style={styles.radioDot} />}</View>}
+      <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function CharacterCard({ companion, label, tagline, selected, onPress }: {
+  companion: Companion;
+  label: string;
+  tagline: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const [lift] = useState(() => new Animated.Value(selected ? 1 : 0));
+  useEffect(() => {
+    const spring = Animated.spring(lift, { toValue: selected ? 1 : 0, stiffness: 260, damping: 15, useNativeDriver: nativeDriver });
+    spring.start();
+    return () => spring.stop();
+  }, [lift, selected]);
+
+  return (
+    <Pressable accessibilityRole="radio" accessibilityLabel={`${label}, ${tagline}`} aria-checked={selected} onPress={onPress} style={styles.characterSlot}>
+      <Animated.View style={[styles.characterCard, selected && styles.characterSelected, {
+        opacity: lift.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] }),
+        transform: [
+          { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.03] }) },
+          { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [0, -6] }) },
+        ],
+      }]}>
+        <View style={styles.characterSky} />
+        <View style={styles.characterSea} />
+        <View style={styles.characterSand} />
+        <View style={styles.characterFigure}><CompanionFigure companion={companion} pose="waist" height={160} /></View>
+        <View style={styles.characterCaption}>
+          <Text style={styles.characterName}>{label}</Text>
+          <Text style={styles.characterTagline}>{tagline}</Text>
+        </View>
+        {selected && <View style={styles.check}><Text accessible={false} style={styles.checkText}>✓</Text></View>}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+function RoundButton({ label, symbol, onPress }: { label: string; symbol: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={onPress} style={({ pressed }) => [styles.round, pressed && styles.pressed]}>
+      <Text style={styles.roundText}>{symbol}</Text>
+    </Pressable>
+  );
+}
+
+function PrimaryButton({ label, disabled = false, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.primary, (pressed || disabled) && styles.pressed]}>
+      <Text style={styles.primaryText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function TextButton({ label, disabled = false, onPress }: { label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.textButton, pressed && styles.pressed]}>
+      <Text style={styles.textButtonText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function useReduceMotion() {
+  const [reduced, setReduced] = useState(true);
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (active) setReduced(value); }, () => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+  return reduced;
+}
+
+/** Content glides up and fades in when a step appears. */
+function SlideIn({ children, distance = 22, delay = 0 }: { children: ReactNode; distance?: number; delay?: number }) {
+  const [enter] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const animation = Animated.timing(enter, { toValue: 1, duration: 420, delay, easing: Easing.out(Easing.cubic), useNativeDriver: nativeDriver });
+    animation.start();
+    return () => animation.stop();
+  }, [delay, enter]);
+  return (
+    <Animated.View style={{ opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) }] }}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/** A gentle idle bob, like standing in the surf. */
+function Bobbing({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
+  const reduced = useReduceMotion();
+  const [phase] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Animated.loop(Animated.sequence([
+      Animated.delay(delay),
+      Animated.timing(phase, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.sin), useNativeDriver: nativeDriver }),
+      Animated.timing(phase, { toValue: 0, duration: 1400, easing: Easing.inOut(Easing.sin), useNativeDriver: nativeDriver }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [delay, phase, reduced]);
+  return (
+    <Animated.View style={{ transform: [{ translateY: phase.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) }] }}>
+      {children}
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: sand },
-  body: { flex: 1 },
-  shoreline: { width: '100%', height: 122, borderRadius: 18 },
-  content: { flexGrow: 1, alignSelf: 'center', width: '100%', maxWidth: 480, padding: 24, gap: 24 },
-  progressLabel: { color: muted, fontSize: 14, fontWeight: '600', marginBottom: 10 },
-  progress: { flexDirection: 'row', gap: 5 },
-  segment: { flex: 1, height: 4, borderRadius: 2, backgroundColor: '#DCCDDC' },
-  filled: { backgroundColor: '#865995' },
-  question: { gap: 12 },
-  title: { color: ink, fontFamily: serif, fontSize: 38, marginBottom: 4 },
-  hint: { color: muted, fontSize: 16, lineHeight: 23 },
-  inputRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 15, borderWidth: 1, borderColor: rule, backgroundColor: '#FFF9F5', marginTop: 7 },
-  input: { flex: 1, minHeight: 56, paddingHorizontal: 16, color: ink, fontSize: 18 },
-  unit: { color: muted, paddingRight: 16, fontSize: 16 },
-  choices: { flexDirection: 'row', gap: 12, marginTop: 8 },
-  choice: { flex: 1, minWidth: 0, gap: 10, alignItems: 'center', padding: 12, borderWidth: 1, borderColor: rule, borderRadius: 18, backgroundColor: '#FFF9F5' },
-  selected: { borderColor: '#865995', backgroundColor: '#EBDCEF' },
-  choiceLabel: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  radio: { width: 17, height: 17, borderRadius: 9, borderWidth: 1, borderColor: muted, alignItems: 'center', justifyContent: 'center' },
-  radioDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#57305B' },
-  actions: { marginTop: 'auto', gap: 6 },
-  buttons: { flexDirection: 'row', gap: 10 },
-  skip: { minHeight: 44, alignSelf: 'center', paddingHorizontal: 22, justifyContent: 'center', borderRadius: 12 },
-  back: { flex: 1, minHeight: 52, justifyContent: 'center', alignItems: 'center', padding: 12, borderWidth: 1, borderColor: rule, borderRadius: 14 },
-  primary: { flex: 2, minHeight: 52, justifyContent: 'center', alignItems: 'center', padding: 12, borderRadius: 14, backgroundColor: '#57305B' },
-  label: { color: ink, fontSize: 16, fontWeight: '600' },
-  primaryLabel: { color: '#FFF8FC', fontSize: 16, fontWeight: '700' },
-  pressed: { opacity: 0.72 },
-  error: { color: '#8E3546', fontSize: 15 },
+  screen: { flex: 1, backgroundColor: '#EBDDF7' },
+  wash: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(240, 228, 250, 0.45)' },
+  safe: { flex: 1 },
+  flex: { flex: 1 },
+  topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 6 },
+  backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backIcon: { color: ink, fontSize: 36, lineHeight: 38, fontWeight: '300' },
+  dots: { flex: 1, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(91, 42, 104, 0.22)' },
+  dotDone: { backgroundColor: 'rgba(91, 42, 104, 0.55)' },
+  dotCurrent: { width: 22, backgroundColor: plum },
+  content: { flexGrow: 1, justifyContent: 'center', alignSelf: 'center', width: '100%', maxWidth: 480, padding: 20 },
+  card: {
+    padding: 22,
+    borderRadius: 28,
+    backgroundColor: card,
+    borderWidth: 1,
+    borderColor: 'rgba(91, 42, 104, 0.1)',
+    shadowColor: '#3E1C4C',
+    shadowOpacity: 0.12,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
+  },
+  emoji: { fontSize: 30, marginBottom: 4 },
+  title: { color: ink, fontFamily: serif, fontSize: 31, lineHeight: 37 },
+  hint: { color: muted, fontSize: 16, lineHeight: 22, marginTop: 6 },
+  answer: { marginTop: 16, gap: 12 },
+  bigInput: {
+    minHeight: 58,
+    paddingHorizontal: 18,
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: '#D9C4E6',
+    backgroundColor: '#FFFFFF',
+    color: ink,
+    fontSize: 21,
+    fontWeight: '600',
+  },
+  options: { gap: 10 },
+  choice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: 18,
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: '#E3D3EC',
+    backgroundColor: '#FFFFFF',
+  },
+  choiceCompact: { flex: 1, justifyContent: 'center', paddingHorizontal: 8, minHeight: 50 },
+  choiceSelected: { borderColor: plum, backgroundColor: '#F1E4F8' },
+  choiceText: { color: ink, fontSize: 17, fontWeight: '600' },
+  choiceTextSelected: { fontWeight: '800' },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#B79CC4', alignItems: 'center', justifyContent: 'center' },
+  radioSelected: { borderColor: plum },
+  radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: plum },
+  characters: { flexDirection: 'row', gap: 12 },
+  characterSlot: { flex: 1 },
+  characterCard: {
+    height: 232,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 3,
+    borderColor: 'transparent',
+    backgroundColor: '#E9DCF8',
+  },
+  characterSelected: { borderColor: plum },
+  characterSky: { ...StyleSheet.absoluteFill, backgroundColor: '#E6D6FA' },
+  characterSea: { position: 'absolute', left: 0, right: 0, top: '52%', height: 22, backgroundColor: '#B9A3EE' },
+  characterSand: { position: 'absolute', left: 0, right: 0, top: '52%', marginTop: 22, bottom: 0, backgroundColor: '#F6DEC6' },
+  characterFigure: { position: 'absolute', left: 0, right: 0, top: 6, alignItems: 'center' },
+  characterCaption: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    bottom: 8,
+    paddingVertical: 7,
+    borderRadius: 14,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 250, 247, 0.92)',
+  },
+  characterName: { color: ink, fontSize: 18, fontWeight: '800' },
+  characterTagline: { color: muted, fontSize: 13, fontWeight: '600' },
+  check: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: plum,
+  },
+  checkText: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
+  bodyRow: { flexDirection: 'row', gap: 10 },
+  bodyField: { flex: 1, gap: 6 },
+  bodyLabel: { color: ink, fontSize: 15, fontWeight: '700' },
+  bodyInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 54,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#E3D3EC',
+    backgroundColor: '#FFFFFF',
+  },
+  bodyInput: { flex: 1, minWidth: 0, paddingHorizontal: 10, color: ink, fontSize: 19, fontWeight: '700', textAlign: 'center' },
+  bodyUnit: { paddingRight: 10, color: muted, fontSize: 13, fontWeight: '600' },
+  goalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  goalValue: { flex: 1, textAlign: 'center', color: ink, fontSize: 32, fontWeight: '800' },
+  round: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EEDFF7' },
+  roundText: { color: ink, fontSize: 30, fontWeight: '500', lineHeight: 34 },
+  suggestion: { alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 9, borderRadius: 18, borderWidth: 1, borderColor: '#D9C4E6', backgroundColor: '#FFFFFF' },
+  suggestionActive: { borderColor: plum, backgroundColor: '#F1E4F8' },
+  suggestionText: { color: plum, fontSize: 15, fontWeight: '700' },
+  windowRow: { gap: 12 },
+  windowField: { gap: 6 },
+  frequencies: { flexDirection: 'row', gap: 8 },
+  preview: { color: muted, fontSize: 15, lineHeight: 21 },
+  done: { alignItems: 'center', gap: 14 },
+  doneTitle: { color: ink, fontFamily: serif, fontSize: 34, lineHeight: 40, textAlign: 'center' },
+  summary: { alignSelf: 'stretch', padding: 16, borderRadius: 20, backgroundColor: card, gap: 8 },
+  summaryLine: { color: ink, fontSize: 17, fontWeight: '600' },
+  notice: { color: muted, fontSize: 15, textAlign: 'center' },
+  error: { color: '#A8263B', fontSize: 15, fontWeight: '600', marginTop: 12, textAlign: 'center' },
+  footer: { alignSelf: 'center', width: '100%', maxWidth: 480, paddingHorizontal: 20, paddingBottom: 14, gap: 4 },
+  primary: {
+    minHeight: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+    backgroundColor: plum,
+    shadowColor: '#3E1C4C',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  primaryText: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  textButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  textButtonText: { color: plum, fontSize: 16, fontWeight: '700' },
+  pressed: { opacity: 0.75 },
+  welcomeTop: { alignItems: 'center', paddingTop: 34, paddingHorizontal: 24 },
+  logo: { color: ink, fontFamily: serif, fontSize: 64, lineHeight: 72 },
+  tagline: { color: plum, fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: 4 },
+  welcomeCast: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 6, paddingBottom: 8 },
+  welcomeCard: {
+    marginHorizontal: 18,
+    marginBottom: 14,
+    padding: 22,
+    gap: 10,
+    borderRadius: 28,
+    backgroundColor: card,
+    shadowColor: '#3E1C4C',
+    shadowOpacity: 0.14,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
+  },
+  welcomeHeadline: { color: ink, fontFamily: serif, fontSize: 27, lineHeight: 33 },
+  welcomeBody: { color: muted, fontSize: 16, lineHeight: 22, marginBottom: 6 },
 });

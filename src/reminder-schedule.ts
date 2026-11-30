@@ -15,7 +15,6 @@ export type ReminderSchedule = {
   mode: 'scheduled' | 'timer';
   sound: ReminderSound;
   timer: TimerSettings;
-  timerStartedAt: number;
 };
 
 export type TimerSettings = {
@@ -24,12 +23,14 @@ export type TimerSettings = {
   endMinutes: number;
 };
 
+/** How often a repeating reminder can fire inside its active window. */
+export const reminderFrequencies = [30, 60, 120] as const;
+
 export const defaultReminderSchedule: ReminderSchedule = {
   enabled: false,
-  mode: 'scheduled',
+  mode: 'timer',
   sound: defaultReminderSound,
   timer: { intervalMinutes: 60, startMinutes: 8 * 60, endMinutes: 22 * 60 },
-  timerStartedAt: 0,
   reminders: [
     { id: 'morning', minutes: 8 * 60, days: [0, 1, 2, 3, 4, 5, 6], enabled: true },
     { id: 'midday', minutes: 12 * 60 + 30, days: [0, 1, 2, 3, 4], enabled: true },
@@ -48,32 +49,14 @@ export function restoreReminderSchedule(stored: string | null): ReminderSchedule
   };
 }
 
-const setupReminderId = 'setup-reminder';
-
-export function setSetupReminder(schedule: ReminderSchedule, minutes: number, days: number[]): ReminderSchedule {
-  // The defaults are suggestions. Enabling one setup time must not activate the other times.
-  const entries = schedule === defaultReminderSchedule ? [] : schedule.reminders;
-  const sameTime = entries.find((entry) => entry.minutes === minutes
-    && entry.days.length === days.length && days.every((day) => entry.days.includes(day)));
-  const reminders = entries
-    .filter((entry) => entry.id !== setupReminderId && entry !== sameTime)
-    .map((entry) => schedule.enabled && schedule.mode === 'scheduled' ? entry : { ...entry, enabled: false });
-  return {
-    ...schedule,
-    enabled: true,
-    mode: 'scheduled',
-    reminders: [...reminders, { id: setupReminderId, minutes, days, enabled: true }],
-  };
-}
-
-export function restartTimerAfterDrink(schedule: ReminderSchedule, loggedAt: number) {
-  if (!schedule.enabled || schedule.mode !== 'timer' || loggedAt <= schedule.timerStartedAt) return schedule;
-  return { ...schedule, timerStartedAt: loggedAt };
+/** Turns on repeating reminders for the given window and frequency. */
+export function setRepeatingReminders(schedule: ReminderSchedule, timer: TimerSettings): ReminderSchedule {
+  return { ...schedule, enabled: true, mode: 'timer', timer };
 }
 
 export function nextReminder(schedule: ReminderSchedule, now: Date): Date | undefined {
   if (!schedule.enabled) return undefined;
-  if (schedule.mode === 'timer') return nextTimerReminder(schedule.timer, schedule.timerStartedAt, now);
+  if (schedule.mode === 'timer') return nextTimerReminder(schedule.timer, now);
   const enabled = schedule.reminders.filter((reminder) => reminder.enabled);
   if (enabled.length === 0) return undefined;
 
@@ -99,20 +82,32 @@ export function nextEligibleReminder(schedule: ReminderSchedule, now: Date, paus
   return nextReminder(schedule, pauseToday ? new Date(tomorrowStart(now).getTime() - 1) : now);
 }
 
-function nextTimerReminder(timer: TimerSettings, startedAt: number, now: Date) {
+/** Reminders land on a fixed grid: the window start, then every interval up to and including the end. */
+function nextTimerReminder(timer: TimerSettings, now: Date) {
   const interval = timer.intervalMinutes * 60_000;
-  const earliest = startedAt + interval;
   const overnight = timer.endMinutes < timer.startMinutes;
   for (let offset = overnight ? -1 : 0; offset <= 2; offset++) {
     const start = localTime(now, offset, timer.startMinutes);
     const end = localTime(now, offset + Number(overnight), timer.endMinutes);
-    // If the interval expires during quiet hours, the next window starts a new cadence.
-    const first = Math.max(start, earliest);
-    const elapsed = Math.max(0, Math.floor((now.getTime() - first) / interval) + 1);
-    const due = first + elapsed * interval;
-    if (due < end) return new Date(due);
+    const elapsed = Math.max(0, Math.floor((now.getTime() - start) / interval) + 1);
+    const due = start + elapsed * interval;
+    if (now.getTime() < start) return new Date(start);
+    if (due <= end) return new Date(due);
   }
   return undefined;
+}
+
+/** Every reminder time in one day's window, in minutes after midnight (may pass 24h for overnight windows). */
+export function repeatingTimes(timer: TimerSettings) {
+  const end = timer.endMinutes < timer.startMinutes ? timer.endMinutes + 24 * 60 : timer.endMinutes;
+  const times: number[] = [];
+  for (let minutes = timer.startMinutes; minutes <= end; minutes += timer.intervalMinutes) times.push(minutes % (24 * 60));
+  return times;
+}
+
+export function formatFrequency(intervalMinutes: number) {
+  if (intervalMinutes % 60 === 0) return intervalMinutes === 60 ? 'Every hour' : `Every ${intervalMinutes / 60} hours`;
+  return `Every ${intervalMinutes} min`;
 }
 
 function localTime(day: Date, offset: number, minutes: number) {

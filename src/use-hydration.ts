@@ -24,7 +24,7 @@ export const ADD_COOLDOWN_MS = 700;
 
 type AddedDrink = { day: string; id: string; vessel: Vessel };
 
-export function useHydration(onWaterLogged: (loggedAt: Date) => void) {
+export function useHydration() {
   const [day, setDay] = useState(() => localDay(new Date()));
   const [snapshot, setSnapshot] = useState<{ day: string; water: WaterDay; added?: boolean }>();
   const [failure, setFailure] = useState<{ day: string; message: string }>();
@@ -119,7 +119,6 @@ export function useHydration(onWaterLogged: (loggedAt: Date) => void) {
 
     try {
       const { entry, ...water } = await logWater(tappedAt, amountMl);
-      onWaterLogged(tappedAt);
       if (tapDay === localDay(new Date())) {
         setSnapshot({ day: tapDay, water, added: true });
         setAddedStack((stack) => [...stack.filter((drink) => drink.day === tapDay), { day: tapDay, id: entry.id, vessel }]);

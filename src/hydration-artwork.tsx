@@ -205,11 +205,23 @@ function BeachStage({ total, goal, companion, stage, width, height, animate, mot
           { scaleX: squash.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) },
         ],
       }]}>
-        <PosePop key={`${companion}:${pose}:${seen.pops}`} pop={seen.pops > 0 && animate} lift={pose === 'floating' ? 34 * scale : 8 * scale}>
-          {pose === 'floating'
-            ? <HydrationFloat companion={companion} scale={scale} motionEnabled={motionEnabled} />
-            : <StandingCompanion companion={companion} pose={pose} scale={scale} />}
-        </PosePop>
+        {pose === 'burst' ? (
+          // The pop is its own animation, so it skips the squash-and-pop pose swap.
+          <HydrationFloat
+            key={`${companion}:burst:${seen.pops}`}
+            companion={companion}
+            scale={scale}
+            motionEnabled={motionEnabled}
+            burst
+            animateBurst={seen.pops > 0 && animate}
+          />
+        ) : (
+          <PosePop key={`${companion}:${pose}:${seen.pops}`} pop={seen.pops > 0 && animate} lift={pose === 'floating' ? 34 * scale : 8 * scale}>
+            {pose === 'floating'
+              ? <HydrationFloat companion={companion} scale={scale} motionEnabled={motionEnabled} />
+              : <StandingCompanion companion={companion} pose={pose} scale={scale} />}
+          </PosePop>
+        )}
       </Animated.View>
       <ShoreMask shore={shore} height={height}>
         <FrontWater top={depth} width={width} height={height} scale={scale} motionEnabled={motionEnabled} />
@@ -342,9 +354,23 @@ function PosePop({ pop, lift, children }: { pop: boolean; lift: number; children
   );
 }
 
+/** A full-body companion at a given height, for screens outside the beach scene (like onboarding). */
+export function CompanionFigure({ companion, pose = 'waist', height }: {
+  companion: Companion;
+  pose?: 'dry' | 'toes' | 'waist';
+  height: number;
+}) {
+  const scale = height / 540;
+  return (
+    <View pointerEvents="none" style={{ width: 348 * scale, height }}>
+      <StandingCompanion companion={companion} pose={pose} scale={scale} />
+    </View>
+  );
+}
+
 function StandingCompanion({ companion, pose, scale }: {
   companion: Companion;
-  pose: Exclude<Pose, 'floating'>;
+  pose: Exclude<Pose, 'floating' | 'burst'>;
   scale: number;
 }) {
   const art = companionLayers[companion];

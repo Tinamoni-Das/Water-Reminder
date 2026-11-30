@@ -7,11 +7,13 @@ import { VesselGlyph, vesselNames } from './drink-buttons';
 
 const VISIBLE_MS = 6000;
 
-export function UndoToast({ drink, count, unit, top, onUndo }: {
+export function UndoToast({ drink, count, unit, top, persist = false, onUndo }: {
   drink: { id: string; vessel: Vessel; amountMl: number } | undefined;
   count: number;
   unit: WaterUnit;
   top: number;
+  /** Keep the toast up (for example while the daily limit warning asks people to undo). */
+  persist?: boolean;
   onUndo: () => void;
 }) {
   const [dismissedId, setDismissedId] = useState<string>();
@@ -30,12 +32,12 @@ export function UndoToast({ drink, count, unit, top, onUndo }: {
   // Each new drink (or the one revealed by an undo) gets its own window; screen reader users keep it.
   const drinkId = drink?.id;
   useEffect(() => {
-    if (!drinkId || screenReader) return;
+    if (!drinkId || screenReader || persist) return;
     const timer = setTimeout(() => setDismissedId(drinkId), VISIBLE_MS);
     return () => clearTimeout(timer);
-  }, [drinkId, screenReader]);
+  }, [drinkId, persist, screenReader]);
 
-  if (!drink || drink.id === dismissedId) return null;
+  if (!drink || (drink.id === dismissedId && !persist)) return null;
   return <Toast key={drink.id} drink={drink} count={count} unit={unit} top={top} onUndo={onUndo} />;
 }
 
