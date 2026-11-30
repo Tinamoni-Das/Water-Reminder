@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { activityInk as ink, activityMuted as muted, activityRule as rule, activitySand as sand, activitySerif as serif } from '../activity-header';
 import { formatWaterAmount, parseWaterAmount, waterAmountError, waterAmountInput, type WaterUnit } from '../hydration-preferences';
+import { DrinkSizesSheet } from '../drink-sizes-sheet';
+import { VESSELS } from '../hydration-log';
 import { useHydrationData } from '../hydration-provider';
 import { companionForProfile, parseProfileValue, type Gender, type ProfileField } from '../profile';
 
@@ -21,7 +23,8 @@ const genders = [
 ] as const satisfies readonly { id: Gender; label: string }[];
 
 export default function SettingsRoute() {
-  const { goalMl, unit, preferences, preferencesError, retryPreferences, setDailyGoal, setUnit, updateProfile } = useHydrationData();
+  const { goalMl, unit, preferences, preferencesError, retryPreferences, setDailyGoal, setUnit, updateProfile, vesselSizes, updateVesselSizes } = useHydrationData();
+  const [editingSizes, setEditingSizes] = useState(false);
   const profile = preferences?.profile;
   const [editor, setEditor] = useState<'goal' | 'unit' | 'name' | 'companion' | ProfileField>();
   const [input, setInput] = useState('');
@@ -121,6 +124,13 @@ export default function SettingsRoute() {
                 {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
               </View>
             )}
+            <View style={styles.divider} />
+            <SettingsRow
+              label="Drink sizes"
+              value={vesselSizes ? `${VESSELS.map((vessel) => waterAmountInput(vesselSizes[vessel], unit)).join(' · ')} ${unit}` : undefined}
+              disabled={!vesselSizes}
+              onPress={() => setEditingSizes(true)}
+            />
           </View>
           {preferencesError && (
             <Pressable accessibilityRole="button" onPress={retryPreferences} style={styles.retry}>
@@ -198,6 +208,13 @@ export default function SettingsRoute() {
                 {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
               </View>
             )}
+            <View style={styles.divider} />
+            <SettingsRow
+              label="Drink sizes"
+              value={vesselSizes ? `${VESSELS.map((vessel) => waterAmountInput(vesselSizes[vessel], unit)).join(' · ')} ${unit}` : undefined}
+              disabled={!vesselSizes}
+              onPress={() => setEditingSizes(true)}
+            />
           </View>
           <View style={[styles.card, styles.reminders]}>
             <SettingsRow
@@ -208,6 +225,9 @@ export default function SettingsRoute() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      {editingSizes && vesselSizes && (
+        <DrinkSizesSheet sizes={vesselSizes} unit={unit} onSave={updateVesselSizes} onClose={() => setEditingSizes(false)} />
+      )}
     </SafeAreaView>
   );
 }

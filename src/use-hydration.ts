@@ -159,10 +159,9 @@ export function useHydration(onWaterLogged: (loggedAt: Date) => void) {
     }
   }
 
-  async function setVesselSize(vessel: Vessel, amount: number) {
-    const next = { ...(vesselSizes ?? DEFAULT_VESSEL_SIZES), [vessel]: amount };
-    await saveVesselSizes(next);
-    setVesselSizes(next);
+  async function updateVesselSizes(sizes: VesselSizes) {
+    await saveVesselSizes(sizes);
+    setVesselSizes(sizes);
   }
 
   async function setDailyGoal(goalMl: number) {
@@ -201,7 +200,7 @@ export function useHydration(onWaterLogged: (loggedAt: Date) => void) {
     coolingDown,
     correctEntry,
     vesselSizes,
-    setVesselSize,
+    updateVesselSizes,
     goalMl: preferences ? goalForDay(preferences.goals, day) : DEFAULT_DAILY_GOAL_ML,
     preferences,
     preferencesError,

@@ -19,17 +19,16 @@ type Pose = ReturnType<typeof hydrationPose>;
 const nativeDriver = Platform.OS !== 'web';
 const shadow = { source: require('../assets/hydration/layers/sand-shadow.png'), x: 48, y: 502, width: 250, height: 34 };
 
+const beach = require('../assets/hydration/layers/beach.jpg');
+// The painting is 744×1024; its painted shoreline foam sits at y≈452.
+const beachArt = { width: 744, height: 1024, shore: 452 };
+// The companion is drawn a little smaller than the stage so the beach has room to breathe.
+const CHARACTER_SIZE = 0.86;
+
 const palette = {
-  sky: '#E6D8FA',
-  skyLow: '#EEDCF6',
-  skyHorizon: '#F5E3F1',
-  sun: '#FBEDF4',
-  sea: '#BCA5EE',
-  seaLight: '#D4C3F5',
-  wetSand: '#EFD2B6',
-  sand: '#F7E2CA',
-  backWater: '#B39AEC',
-  frontWater: '#9F82E2',
+  sea: '#C4AAEE',
+  seaFront: '#A68EE2',
+  ripple: 'rgba(255, 255, 255, 0.38)',
   foam: '#FFFFFF',
 };
 
@@ -104,8 +103,8 @@ function BeachStage({ total, goal, companion, stage, width, height, animate, mot
     }
     const rise = Animated.spring(level, {
       toValue: fraction,
-      stiffness: 70,
-      damping: 11,
+      stiffness: 60,
+      damping: 13,
       mass: 1,
       isInteraction: false,
       useNativeDriver: nativeDriver,
@@ -125,18 +124,32 @@ function BeachStage({ total, goal, companion, stage, width, height, animate, mot
     return () => bounce.stop();
   }, [seen.splashes, squash]);
 
-  const swell = useLoop(motionEnabled, 4800);
-  const scale = Math.min(stage.width / 466, stage.height / 570);
+  const swell = useLoop(motionEnabled, 4200);
+  const scale = Math.min(stage.width / 466, stage.height / 570) * CHARACTER_SIZE;
   const ground = stage.y + stage.height * 0.95;
-  const horizon = height * 0.412;
 
-  // The water line climbs from below the screen to the toes, the waist, then floats the ring.
-  const waterLine = (offset: number) => level.interpolate({
-    inputRange: [0, 0.25, 0.5, 1],
-    outputRange: [height + 40 * scale, ground - 12 * scale, ground - 150 * scale, ground - 192 * scale].map((y) => y + offset),
+  // Anchor the painting to the left edge so the palm and umbrella stay in view on tall phones.
+  const artWidth = Math.max(width, height * beachArt.width / beachArt.height);
+  const artHeight = artWidth * beachArt.height / beachArt.width;
+  const seaEdge = artHeight * beachArt.shore / beachArt.height;
+
+  // The tide rolls in from the painted sea toward the viewer, reaches the toes at 25%,
+  // and has covered the whole beach shortly after.
+  const wash = swell.interpolate({ inputRange: cycle, outputRange: sine.map((s) => s * 4 * scale) });
+  const shore = Animated.add(level.interpolate({
+    inputRange: [0, 0.25, 0.36, 1],
+    outputRange: [seaEdge, ground + 8 * scale, height + 40 * scale, height + 40 * scale],
     extrapolate: 'clamp',
-  });
-  const bob = swell.interpolate({ inputRange: cycle, outputRange: sine.map((s) => s * 3 * scale) });
+  }), wash);
+  // Once the tide is around the companion, the water deepens: waist at 50%, floating at the goal.
+  const depth = Animated.add(level.interpolate({
+    inputRange: [0, 0.25, 0.5, 1],
+    outputRange: [ground - 4 * scale, ground - 14 * scale, ground - 150 * scale, ground - 192 * scale],
+    extrapolate: 'clamp',
+  }), Animated.multiply(wash, 0.6));
+  // The painting already has its own shoreline, so the moving foam only appears once the tide moves.
+  const foamBehind = level.interpolate({ inputRange: [0, 0.04], outputRange: [0, 1], extrapolate: 'clamp' });
+  const foamInFront = level.interpolate({ inputRange: [0, 0.21, 0.25, 1], outputRange: [0, 0, 1, 1], extrapolate: 'clamp' });
 
   const character = {
     position: 'absolute' as const,
@@ -148,15 +161,20 @@ function BeachStage({ total, goal, companion, stage, width, height, animate, mot
 
   return (
     <>
-      <Backdrop width={width} height={height} horizon={horizon} scale={scale} />
-      <Wave
-        tone="back"
-        width={width}
-        height={height}
-        scale={scale}
-        top={Animated.add(waterLine(-7 * scale), Animated.multiply(bob, -1))}
-        motionEnabled={motionEnabled}
+      <Image
+        accessible={false}
+        source={beach}
+        fadeDuration={0}
+        resizeMode="stretch"
+        style={{ position: 'absolute', left: 0, top: 0, width: artWidth, height: artHeight }}
       />
+      <ShoreMask shore={shore} height={height}>
+        <View style={[styles.fill, { top: seaEdge - 8 * scale, backgroundColor: palette.sea }]} />
+        <Ripples top={seaEdge} height={height} width={width} scale={scale} motionEnabled={motionEnabled} />
+      </ShoreMask>
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: foamBehind }]}>
+        <Foam shore={shore} width={width} scale={scale} motionEnabled={motionEnabled} />
+      </Animated.View>
       <Animated.View style={[character, {
         transformOrigin: 'center bottom',
         transform: [
@@ -171,71 +189,136 @@ function BeachStage({ total, goal, companion, stage, width, height, animate, mot
             : <StandingCompanion companion={companion} pose={pose} scale={scale} />}
         </PosePop>
       </Animated.View>
-      <Wave
-        tone="front"
-        width={width}
-        height={height}
-        scale={scale}
-        top={Animated.add(waterLine(0), bob)}
-        motionEnabled={motionEnabled}
-      />
-    </>
-  );
-}
-
-/** Flat paper-cutout bands: sky, sun, a strip of sea and the sand. */
-function Backdrop({ width, height, horizon, scale }: { width: number; height: number; horizon: number; scale: number }) {
-  const sun = 78 * scale;
-  const seaDepth = 24 * scale;
-  return (
-    <>
-      <View style={[styles.band, { top: 0, height: horizon, backgroundColor: palette.sky }]} />
-      <View style={[styles.band, { top: horizon - 92 * scale, height: 92 * scale, backgroundColor: palette.skyLow }]} />
-      <View style={[styles.band, { top: horizon - 38 * scale, height: 38 * scale, backgroundColor: palette.skyHorizon }]} />
-      <View style={{
-        position: 'absolute',
-        left: width * 0.72,
-        top: horizon - 150 * scale,
-        width: sun,
-        height: sun,
-        borderRadius: sun / 2,
-        backgroundColor: palette.sun,
-      }} />
-      <View style={[styles.band, { top: horizon, height: seaDepth, backgroundColor: palette.sea }]} />
-      <View style={[styles.band, { top: horizon + seaDepth * 0.35, height: 3 * scale, backgroundColor: palette.seaLight }]} />
-      <View style={[styles.band, { top: horizon + seaDepth, height: height - horizon - seaDepth, backgroundColor: palette.sand }]} />
-      <View style={[styles.band, { top: horizon + seaDepth, height: 9 * scale, backgroundColor: palette.wetSand }]} />
+      <ShoreMask shore={shore} height={height}>
+        <Wave width={width} height={height} scale={scale} top={depth} motionEnabled={motionEnabled} />
+      </ShoreMask>
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: foamInFront }]}>
+        <Foam shore={shore} width={width} scale={scale} motionEnabled={motionEnabled} />
+      </Animated.View>
     </>
   );
 }
 
 /**
- * A body of water whose top edge is a row of overlapping circles. The row drifts by exactly
- * one circle spacing per loop, so the motion repeats without a visible seam.
+ * Clips its children to everything above the moving shoreline. The outer view slides so its
+ * bottom edge sits on the shore; the inner view slides back so children keep screen coordinates.
  */
-function Wave({ tone, width, height, scale, top, motionEnabled }: {
-  tone: 'back' | 'front';
+function ShoreMask({ shore, height, children }: {
+  shore: Animated.AnimatedAddition;
+  height: number;
+  children: ReactNode;
+}) {
+  const shift = Animated.subtract(shore, height);
+  return (
+    <Animated.View style={[styles.mask, { height, transform: [{ translateY: shift }] }]}>
+      <Animated.View style={[styles.mask, { height, transform: [{ translateY: Animated.multiply(shift, -1) }] }]}>
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+/** The frothy leading edge of the tide: a drifting row of white circles centred on the shoreline. */
+function Foam({ shore, width, scale, motionEnabled }: {
+  shore: Animated.AnimatedAddition;
+  width: number;
+  scale: number;
+  motionEnabled: boolean;
+}) {
+  const diameter = 17 * scale;
+  const spacing = diameter * 0.7;
+  const drift = useLoop(motionEnabled, 3000);
+  const count = Math.ceil(width / spacing) + 4;
+  return (
+    <Animated.View style={[styles.mask, { height: diameter, overflow: 'visible', transform: [{ translateY: Animated.subtract(shore, diameter / 2) }] }]}>
+      <Animated.View style={{
+        position: 'absolute',
+        top: 0,
+        left: -spacing * 2,
+        width: count * spacing,
+        height: diameter,
+        transform: [{ translateX: drift.interpolate({ inputRange: [0, 1], outputRange: [-spacing, 0] }) }],
+      }}>
+        {Array.from({ length: count }, (_, index) => {
+          const size = diameter * (index % 3 ? 1 : 0.8);
+          return (
+            <View key={index} style={{
+              position: 'absolute',
+              left: index * spacing,
+              top: index % 2 ? diameter * 0.18 : 0,
+              width: size,
+              height: size,
+              borderRadius: size / 2,
+              backgroundColor: palette.foam,
+              opacity: index % 2 ? 0.85 : 1,
+            }} />
+          );
+        })}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+/** Faint drifting glints that show once the tide covers that part of the beach. */
+function Ripples({ top, height, width, scale, motionEnabled }: {
+  top: number;
+  height: number;
+  width: number;
+  scale: number;
+  motionEnabled: boolean;
+}) {
+  const gap = 96 * scale;
+  const drift = useLoop(motionEnabled, 7000);
+  const rows = 5;
+  const count = Math.ceil(width / gap) + 3;
+  return (
+    <Animated.View style={{
+      position: 'absolute',
+      top: 0,
+      left: -gap,
+      width: count * gap,
+      height,
+      transform: [{ translateX: drift.interpolate({ inputRange: [0, 1], outputRange: [0, -gap] }) }],
+    }}>
+      {Array.from({ length: rows }, (_, row) => Array.from({ length: count }, (_, index) => (
+        <View key={`${row}:${index}`} style={{
+          position: 'absolute',
+          left: index * gap + (row % 2) * gap / 2,
+          top: top + (height - top) * (row + 0.6) / rows,
+          width: (28 + row * 8) * scale,
+          height: 3 * scale,
+          borderRadius: 2 * scale,
+          backgroundColor: palette.ripple,
+        }} />
+      )))}
+    </Animated.View>
+  );
+}
+
+/**
+ * The water in front of the companion. Its top edge is a row of overlapping circles that drifts
+ * by exactly one spacing per loop, so the motion repeats without a visible seam.
+ */
+function Wave({ width, height, scale, top, motionEnabled }: {
   width: number;
   height: number;
   scale: number;
   top: Animated.AnimatedAddition;
   motionEnabled: boolean;
 }) {
-  const front = tone === 'front';
-  const diameter = (front ? 38 : 30) * scale;
+  const diameter = 34 * scale;
   const spacing = diameter * 0.74;
-  const drift = useLoop(motionEnabled, front ? 2600 : 3800);
+  const drift = useLoop(motionEnabled, 2600);
   const count = Math.ceil(width / spacing) + 4;
-  const rowWidth = count * spacing;
-  const color = front ? palette.frontWater : palette.backWater;
   const cap = diameter * 0.3;
 
   return (
     <Animated.View
-      needsOffscreenAlphaCompositing={front}
-      style={[styles.wave, {
+      needsOffscreenAlphaCompositing
+      style={[styles.mask, {
         height: height + diameter,
-        opacity: front ? 0.6 : 1,
+        overflow: 'visible',
+        opacity: 0.58,
         transform: [{ translateY: top }],
       }]}
     >
@@ -243,16 +326,11 @@ function Wave({ tone, width, height, scale, top, motionEnabled }: {
         position: 'absolute',
         top: 0,
         left: -spacing * 2,
-        width: rowWidth,
+        width: count * spacing,
         height: height + diameter,
-        transform: [{
-          translateX: drift.interpolate({
-            inputRange: [0, 1],
-            outputRange: front ? [0, -spacing] : [-spacing, 0],
-          }),
-        }],
+        transform: [{ translateX: drift.interpolate({ inputRange: [0, 1], outputRange: [0, -spacing] }) }],
       }}>
-        {front && Array.from({ length: count }, (_, index) => (
+        {Array.from({ length: count }, (_, index) => (
           <View key={`foam${index}`} style={[styles.crest, {
             left: index * spacing,
             top: -cap - 3 * scale,
@@ -269,10 +347,10 @@ function Wave({ tone, width, height, scale, top, motionEnabled }: {
             width: diameter,
             height: diameter,
             borderRadius: diameter / 2,
-            backgroundColor: color,
+            backgroundColor: palette.seaFront,
           }]} />
         ))}
-        <View style={[styles.waterBody, { top: diameter / 2 - cap, backgroundColor: color }]} />
+        <View style={[styles.fill, { top: diameter / 2 - cap, backgroundColor: palette.seaFront }]} />
       </Animated.View>
     </Animated.View>
   );
@@ -408,28 +486,24 @@ const styles = StyleSheet.create({
   viewport: {
     ...StyleSheet.absoluteFill,
     overflow: 'hidden',
-    backgroundColor: palette.sand,
+    backgroundColor: '#F6DDC3',
   },
   fillImage: {
     ...StyleSheet.absoluteFill,
     width: '100%',
     height: '100%',
   },
-  band: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-  },
-  wave: {
+  mask: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
+    overflow: 'hidden',
   },
   crest: {
     position: 'absolute',
   },
-  waterBody: {
+  fill: {
     position: 'absolute',
     left: 0,
     right: 0,

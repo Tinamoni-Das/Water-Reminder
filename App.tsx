@@ -9,11 +9,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AmountPicker } from './src/amount-picker';
 import { AppTabs } from './src/app-tabs';
-import { DrinkButtons, vesselNames } from './src/drink-buttons';
+import { DrinkButtons } from './src/drink-buttons';
+import { DrinkSizesSheet } from './src/drink-sizes-sheet';
 import { HydrationArtwork } from './src/hydration-artwork';
-import type { Vessel } from './src/hydration-log';
 import { formatWaterAmount } from './src/hydration-preferences';
 import { useHydrationData } from './src/hydration-provider';
 import { companionForProfile } from './src/profile';
@@ -22,9 +21,9 @@ import { UndoToast } from './src/undo-toast';
 export default function App() {
   const {
     total, goalMl, unit, preferences, preferencesError, animatePoseEntry, error,
-    addWater, lastAdded, undoCount, undoWater, coolingDown, vesselSizes, setVesselSize,
+    addWater, lastAdded, undoCount, undoWater, coolingDown, vesselSizes, updateVesselSizes,
   } = useHydrationData();
-  const [editing, setEditing] = useState<Vessel>();
+  const [editingSizes, setEditingSizes] = useState(false);
   const [artworkStage, setArtworkStage] = useState<LayoutRectangle>();
   const companion = companionForProfile(preferences?.profile);
   const remaining = total === undefined ? undefined : Math.max(goalMl - total, 0);
@@ -67,12 +66,26 @@ export default function App() {
           onLayout={({ nativeEvent }) => setArtworkStage(nativeEvent.layout)}
         />
         <View style={styles.bottomArea}>
+          <View style={styles.drinkHeader}>
+            <Text style={styles.drinkHeading}>Add a drink</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit drink sizes"
+              disabled={!vesselSizes}
+              hitSlop={8}
+              onPress={() => setEditingSizes(true)}
+              style={({ pressed }) => [styles.editSizes, pressed && styles.editPressed]}
+            >
+              <Text accessible={false} style={styles.editIcon}>✎</Text>
+              <Text style={styles.editText}>Edit sizes</Text>
+            </Pressable>
+          </View>
           <DrinkButtons
             sizes={vesselSizes}
             unit={unit}
             coolingDown={coolingDown}
             onAdd={(vessel) => void addWater(vessel)}
-            onEdit={setEditing}
+            onEdit={() => setEditingSizes(true)}
           />
           <AppTabs selected="hydration" />
         </View>
@@ -84,13 +97,12 @@ export default function App() {
           onUndo={() => void undoWater()}
         />
       </SafeAreaView>
-      {editing && vesselSizes && (
-        <AmountPicker
-          title={`${vesselNames[editing]} size`}
-          amountMl={vesselSizes[editing]}
+      {editingSizes && vesselSizes && (
+        <DrinkSizesSheet
+          sizes={vesselSizes}
           unit={unit}
-          onSelect={(amount) => setVesselSize(editing, amount)}
-          onClose={() => setEditing(undefined)}
+          onSave={updateVesselSizes}
+          onClose={() => setEditingSizes(false)}
         />
       )}
     </View>
@@ -165,5 +177,43 @@ const styles = StyleSheet.create({
   bottomArea: {
     alignItems: 'center',
     paddingTop: 14,
+  },
+  drinkHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  drinkHeading: {
+    color: '#4B235D',
+    fontSize: 15,
+    fontWeight: '700',
+    textShadowColor: 'rgba(255, 249, 245, 0.9)',
+    textShadowRadius: 6,
+  },
+  editSizes: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 249, 245, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(75, 35, 93, 0.14)',
+  },
+  editPressed: {
+    opacity: 0.7,
+  },
+  editIcon: {
+    color: '#6F3676',
+    fontSize: 15,
+  },
+  editText: {
+    color: '#6F3676',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });
