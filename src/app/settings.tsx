@@ -9,6 +9,7 @@ import { AppTabs } from '../app-tabs';
 import { DrinkSizesSheet } from '../drink-sizes-sheet';
 import { VESSELS } from '../hydration-log';
 import { useHydrationData } from '../hydration-provider';
+import { activities, conditions, personalTarget } from '../hydration-target';
 import { companionForProfile, parseProfileValue, type Gender, type ProfileField } from '../profile';
 
 const units: WaterUnit[] = ['mL', 'oz'];
@@ -27,7 +28,9 @@ export default function SettingsRoute() {
   const { goalMl, unit, preferences, preferencesError, retryPreferences, setDailyGoal, setUnit, updateProfile, vesselSizes, updateVesselSizes } = useHydrationData();
   const [editingSizes, setEditingSizes] = useState(false);
   const profile = preferences?.profile;
-  const [editor, setEditor] = useState<'goal' | 'unit' | 'name' | 'companion' | ProfileField>();
+  const [editor, setEditor] = useState<'goal' | 'unit' | 'name' | 'companion' | 'activity' | 'condition' | ProfileField>();
+  const target = personalTarget(profile);
+  const personal = preferences?.goalMode === 'personal';
   const [input, setInput] = useState('');
   const [error, setError] = useState<string>();
   const [genderError, setGenderError] = useState<string>();
@@ -89,12 +92,41 @@ export default function SettingsRoute() {
           <Text accessibilityRole="header" style={styles.title}>Settings</Text>
           <Text accessibilityRole="header" style={styles.heading}>Hydration</Text>
           <View style={styles.card}>
-            <SettingsRow label="Daily goal" value={formatWaterAmount(goalMl, unit)} expanded={editor === 'goal'} disabled={!preferences || saving} onPress={() => toggleEditor('goal', waterAmountInput(goalMl, unit))} />
+            <SettingsRow
+              label="Daily goal"
+              value={`${formatWaterAmount(goalMl, unit)} · ${personal ? 'Personalized' : 'Custom'}`}
+              expanded={editor === 'goal'}
+              disabled={!preferences || saving}
+              onPress={() => toggleEditor('goal', waterAmountInput(goalMl, unit))}
+            />
             {editor === 'goal' && (
-              <SettingsTextEditor
-                label="Daily goal" submitLabel="Save goal" unit={unit} inputMode={unit === 'oz' ? 'decimal' : 'numeric'}
-                value={input} saving={saving} error={error} onChange={updateInput} onSubmit={submitGoal}
-              />
+              <>
+                <View style={styles.personal}>
+                  <Text style={styles.personalTitle}>Personalized for you: {formatWaterAmount(target.goalMl, unit)}</Text>
+                  {target.parts.map((part, index) => (
+                    <Text key={part.label} style={styles.hint}>{index ? (part.ml < 0 ? '− ' : '+ ') : ''}{part.label}: {formatWaterAmount(Math.abs(Math.round(part.ml)), unit)}</Text>
+                  ))}
+                  {target.needsDoctor && (
+                    <Text style={styles.doctor}>You told us about a health condition. Follow your doctor’s daily fluid amount if they gave you one.</Text>
+                  )}
+                  {!personal || goalMl !== target.goalMl ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={saving}
+                      onPress={() => void save(() => setDailyGoal(target.goalMl, 'personal'), "Couldn't save the daily goal. Try again.")}
+                      style={styles.save}
+                    >
+                      <Text style={styles.saveText}>Use personalized goal</Text>
+                    </Pressable>
+                  ) : (
+                    <Text style={styles.hint}>Updates automatically when you change your age, height, weight, activity or health.</Text>
+                  )}
+                </View>
+                <SettingsTextEditor
+                  label="Or set your own goal" submitLabel="Save my own goal" unit={unit} inputMode={unit === 'oz' ? 'decimal' : 'numeric'}
+                  value={input} saving={saving} error={error} onChange={updateInput} onSubmit={submitGoal}
+                />
+              </>
             )}
             <View style={styles.divider} />
             <SettingsRow label="Units" value={unit} expanded={editor === 'unit'} disabled={!preferences || saving} onPress={() => toggleEditor('unit')} />
@@ -182,6 +214,54 @@ export default function SettingsRoute() {
               })}
               {genderError && <Text accessibilityRole="alert" style={styles.error}>{genderError}</Text>}
             </View>
+            <View style={styles.divider} />
+            <SettingsRow
+              label="Activity"
+              value={activities.find((option) => option.id === (profile?.activity ?? 'light'))?.label}
+              expanded={editor === 'activity'}
+              disabled={!profile || saving}
+              onPress={() => toggleEditor('activity')}
+            />
+            {editor === 'activity' && (
+              <View accessibilityRole="radiogroup" accessibilityLabel="Activity level" style={styles.editor}>
+                {activities.map(({ id, label, detail }) => {
+                  const checked = (profile?.activity ?? 'light') === id;
+                  return (
+                    <Pressable key={id} accessibilityRole="radio" aria-checked={checked} disabled={saving}
+                      onPress={() => void save(() => updateProfile({ activity: id }), "Couldn't save your activity level. Try again.")}
+                      style={[styles.option, checked && styles.selected]}>
+                      <Text style={styles.label}>{label}</Text>
+                      <Text style={styles.hint}>{detail}</Text>
+                    </Pressable>
+                  );
+                })}
+                {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+              </View>
+            )}
+            <View style={styles.divider} />
+            <SettingsRow
+              label="Health"
+              value={conditions.find((option) => option.id === (profile?.condition ?? 'none'))?.label}
+              expanded={editor === 'condition'}
+              disabled={!profile || saving}
+              onPress={() => toggleEditor('condition')}
+            />
+            {editor === 'condition' && (
+              <View accessibilityRole="radiogroup" accessibilityLabel="Health" style={styles.editor}>
+                {conditions.map(({ id, label, detail }) => {
+                  const checked = (profile?.condition ?? 'none') === id;
+                  return (
+                    <Pressable key={id} accessibilityRole="radio" aria-checked={checked} disabled={saving}
+                      onPress={() => void save(() => updateProfile({ condition: id }), "Couldn't save this. Try again.")}
+                      style={[styles.option, checked && styles.selected]}>
+                      <Text style={styles.label}>{label}</Text>
+                      {detail ? <Text style={styles.hint}>{detail}</Text> : null}
+                    </Pressable>
+                  );
+                })}
+                {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+              </View>
+            )}
             <View style={styles.divider} />
             <SettingsRow label="Companion" value={companionForProfile(profile) === 'male' ? 'Boy' : 'Girl'} expanded={editor === 'companion'} disabled={!profile || saving} onPress={() => toggleEditor('companion')} />
             {editor === 'companion' && (
@@ -310,9 +390,12 @@ const styles = StyleSheet.create({
   input: { flex: 1, minHeight: 46, paddingHorizontal: 12, color: ink, fontSize: 17 },
   unit: { paddingRight: 12, color: muted, fontSize: 15 },
   hint: { color: muted, fontSize: 14 },
+  personal: { marginHorizontal: 16, marginBottom: 4, padding: 14, gap: 4, borderRadius: 12, backgroundColor: '#F1E6F3' },
+  personalTitle: { color: ink, fontSize: 16, fontWeight: '700', marginBottom: 2 },
+  doctor: { color: '#8E3546', fontSize: 14, marginTop: 4 },
   save: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#57305B' },
   saveText: { color: '#FFF8FC', fontSize: 16, fontWeight: '700' },
-  option: { minHeight: 44, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: rule, paddingHorizontal: 12 },
+  option: { minHeight: 44, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: rule, paddingHorizontal: 12, paddingVertical: 8 },
   selected: { backgroundColor: '#EBDCEF', borderColor: '#9F79A8' },
   genderGroup: { padding: 16, gap: 8 },
   genderOption: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', gap: 10, paddingVertical: 8 },

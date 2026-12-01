@@ -1,8 +1,15 @@
 import type { Companion } from './hydration-scene';
+import type { Activity, Condition } from './hydration-target';
 
 export type Gender = 'female' | 'male' | 'prefer-not-to-say';
 export type ProfileField = 'age' | 'weightKg' | 'heightCm';
-export type Profile = Partial<Record<ProfileField, number>> & { name?: string; gender?: Gender; companion?: Companion };
+export type Profile = Partial<Record<ProfileField, number>> & {
+  name?: string;
+  gender?: Gender;
+  companion?: Companion;
+  activity?: Activity;
+  condition?: Condition;
+};
 
 export function companionForGender(gender?: Gender): Companion {
   return gender === 'male' ? 'male' : 'female';

@@ -16,7 +16,8 @@ import {
   type VesselSizes,
   type WaterDay,
 } from './hydration-log';
-import { DEFAULT_DAILY_GOAL_ML, goalForDay, type HydrationPreferences, type WaterUnit } from './hydration-preferences';
+import { DEFAULT_DAILY_GOAL_ML, goalForDay, type GoalMode, type HydrationPreferences, type WaterUnit } from './hydration-preferences';
+import { personalTarget } from './hydration-target';
 import type { Profile } from './profile';
 
 // Taps closer together than this are treated as an accidental double tap.
@@ -163,9 +164,9 @@ export function useHydration() {
     setVesselSizes(sizes);
   }
 
-  async function setDailyGoal(goalMl: number) {
+  async function setDailyGoal(goalMl: number, goalMode: GoalMode = 'custom') {
     const today = localDay(new Date());
-    setPreferences(await saveHydrationPreference({ goal: { day: today, goalMl } }));
+    setPreferences(await saveHydrationPreference({ goal: { day: today, goalMl }, goalMode }));
     setDay(localDay(new Date()));
     setPreferencesError(false);
   }
@@ -176,12 +177,18 @@ export function useHydration() {
   }
 
   async function updateProfile(profile: Profile) {
-    setPreferences(await saveHydrationPreference({ profile }));
+    let next = await saveHydrationPreference({ profile });
+    // A personalized goal follows the profile, so age, weight or activity changes update it.
+    if (next.goalMode === 'personal') {
+      next = await saveHydrationPreference({ goal: { day: localDay(new Date()), goalMl: personalTarget(next.profile).goalMl } });
+      setDay(localDay(new Date()));
+    }
+    setPreferences(next);
   }
 
-  async function completeSetup(profile: Profile, goalMl: number) {
+  async function completeSetup(profile: Profile, goalMl: number, goalMode: GoalMode) {
     const today = localDay(new Date());
-    setPreferences(await saveHydrationPreference({ profile, goal: { day: today, goalMl }, setupComplete: true }));
+    setPreferences(await saveHydrationPreference({ profile, goal: { day: today, goalMl }, setupComplete: true, goalMode }));
     setDay(localDay(new Date()));
   }
 

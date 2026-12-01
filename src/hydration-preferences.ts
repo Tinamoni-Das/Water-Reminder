@@ -3,11 +3,14 @@ import type { Profile } from './profile';
 export const DEFAULT_DAILY_GOAL_ML = 2000;
 
 export type WaterUnit = 'mL' | 'oz';
+/** 'personal' follows the profile-based target; 'custom' keeps the number the user typed. */
+export type GoalMode = 'personal' | 'custom';
 export type HydrationPreferences = {
   unit: WaterUnit;
   goals: Record<string, number>;
   profile: Profile;
   setupComplete?: boolean;
+  goalMode?: GoalMode;
 };
 
 const mlPerOunce = 29.5735295625;

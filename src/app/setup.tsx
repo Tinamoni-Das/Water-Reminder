@@ -22,6 +22,7 @@ import { CompanionFigure } from '../hydration-artwork';
 import { formatWaterAmount } from '../hydration-preferences';
 import { useHydrationData } from '../hydration-provider';
 import type { Companion } from '../hydration-scene';
+import { activities, conditions, personalTarget, type Activity, type Condition } from '../hydration-target';
 import { companionForProfile, parseProfileValue, type Gender } from '../profile';
 import { clockDraft, ReminderClockInput, type ClockDraft } from '../reminder-clock-input';
 import { useReminderSettings } from '../reminder-provider';
@@ -38,7 +39,7 @@ import {
 const beach = require('../../assets/hydration/layers/beach.jpg');
 const nativeDriver = Platform.OS !== 'web';
 
-const steps = ['welcome', 'name', 'gender', 'character', 'body', 'goal', 'reminders', 'done'] as const;
+const steps = ['welcome', 'name', 'gender', 'character', 'body', 'activity', 'health', 'goal', 'reminders', 'done'] as const;
 type Step = (typeof steps)[number];
 const questionCount = steps.length - 2;
 
@@ -67,12 +68,6 @@ const GOAL_STEP_ML = 100;
 const GOAL_MIN_ML = 500;
 const GOAL_MAX_ML = 4500;
 
-/** About 35 mL per kg of body weight, rounded and kept in a sensible range. */
-function suggestedGoal(weightKg: number | undefined) {
-  if (!weightKg) return undefined;
-  return Math.min(4000, Math.max(1500, Math.round(weightKg * 35 / 50) * 50));
-}
-
 export default function SetupRoute() {
   const { preferences, goalMl, unit, completeSetup } = useHydrationData();
   const { schedule, save: saveSchedule, delivery } = useReminderSettings();
@@ -86,6 +81,8 @@ export default function SetupRoute() {
     heightCm: String(profile?.heightCm ?? ''),
     weightKg: String(profile?.weightKg ?? ''),
   });
+  const [activity, setActivity] = useState<Activity>(profile?.activity ?? 'light');
+  const [condition, setCondition] = useState<Condition>(profile?.condition ?? 'none');
   const [goal, setGoal] = useState(goalMl);
   const [goalTouched, setGoalTouched] = useState(false);
   const [timer, setTimer] = useState<TimerSettings>(() => schedule?.timer ?? { startMinutes: 8 * 60, endMinutes: 22 * 60, intervalMinutes: 60 });
@@ -99,15 +96,20 @@ export default function SetupRoute() {
 
   const index = steps.indexOf(step);
   const weight = parseProfileValue('weightKg', body.weightKg) ?? undefined;
-  const suggestion = suggestedGoal(weight);
+  const age = parseProfileValue('age', body.age) ?? undefined;
+  const heightCm = parseProfileValue('heightCm', body.heightCm) ?? undefined;
+  const target = personalTarget({ age, heightCm, weightKg: weight, gender, activity, condition });
   const displayName = name.trim();
+  // Pregnancy and breastfeeding only make sense for adults who aren't men.
+  const conditionOptions = conditions.filter((option) =>
+    (option.id !== 'pregnant' && option.id !== 'breastfeeding') || (gender !== 'male' && (age === undefined || age >= 14)));
 
   function go(direction: 1 | -1) {
     Keyboard.dismiss();
     setError(undefined);
     const next = steps[index + direction];
-    // Use the weight-based goal the first time someone reaches the goal step, unless they already set one.
-    if (next === 'goal' && !goalTouched && suggestion) setGoal(suggestion);
+    // Show the personalized goal on the goal step, unless the user already picked their own number.
+    if (next === 'goal' && !goalTouched) setGoal(target.goalMl);
     if (next) setStep(next);
   }
 
@@ -183,10 +185,12 @@ export default function SetupRoute() {
         name: displayName || undefined,
         gender,
         companion,
-        age: parseProfileValue('age', body.age) ?? undefined,
-        heightCm: parseProfileValue('heightCm', body.heightCm) ?? undefined,
+        age,
+        heightCm,
         weightKg: weight,
-      }, goal);
+        activity,
+        condition: conditionOptions.some((option) => option.id === condition) ? condition : 'none',
+      }, goal, goal === target.goalMl && !target.needsDoctor ? 'personal' : 'custom');
     } catch {
       setError('Couldn’t save your setup. Try again.');
       pending.current = false;
@@ -267,7 +271,7 @@ export default function SetupRoute() {
                 </Question>
               )}
               {step === 'body' && (
-                <Question emoji="📏" title="A little about you" hint="Optional. We use your weight to suggest a daily goal.">
+                <Question emoji="📏" title="A little about you" hint="Optional, but it makes your daily goal fit you. Leave blank what you’d rather not share.">
                   <View style={styles.bodyRow}>
                     {bodyFields.map((field) => (
                       <View key={field.id} style={styles.bodyField}>
@@ -289,22 +293,60 @@ export default function SetupRoute() {
                   </View>
                 </Question>
               )}
+              {step === 'activity' && (
+                <Question emoji="🏃" title="How active are you?" hint="Moving and sweating more means you need more water.">
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Activity level" style={styles.options}>
+                    {activities.map((option) => (
+                      <Choice key={option.id} label={option.label} detail={option.detail} selected={activity === option.id} onPress={() => setActivity(option.id)} />
+                    ))}
+                  </View>
+                </Question>
+              )}
+              {step === 'health' && (
+                <Question emoji="🩺" title="Anything we should know?" hint="This changes how much water is right for you.">
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Health" style={styles.options}>
+                    {conditionOptions.map((option) => (
+                      <Choice key={option.id} label={option.label} detail={option.detail || undefined} selected={condition === option.id} onPress={() => setCondition(option.id)} />
+                    ))}
+                  </View>
+                </Question>
+              )}
               {step === 'goal' && (
-                <Question emoji="💧" title="Your daily water goal" hint="You can change it anytime in Settings.">
+                <Question emoji="💧" title="Your daily water goal" hint={goal === target.goalMl ? 'Worked out from your profile. You can still adjust it.' : 'You can change it anytime in Settings.'}>
                   <View style={styles.goalRow}>
                     <RoundButton label="Lower goal" symbol="−" onPress={() => { setGoalTouched(true); setGoal((value) => Math.max(GOAL_MIN_ML, value - GOAL_STEP_ML)); }} />
-                    <Text accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={styles.goalValue}>{formatWaterAmount(goal, unit)}</Text>
+                    <Text accessibilityLiveRegion="polite" style={styles.goalValue}>
+                      {formatWaterAmount(goal, unit).replace(` ${unit}`, '')}
+                      <Text style={styles.goalUnit}> {unit}</Text>
+                    </Text>
                     <RoundButton label="Raise goal" symbol="+" onPress={() => { setGoalTouched(true); setGoal((value) => Math.min(GOAL_MAX_ML, value + GOAL_STEP_ML)); }} />
                   </View>
-                  {suggestion !== undefined && (
+                  {target.needsDoctor && (
+                    <View accessibilityRole="alert" style={styles.doctor}>
+                      <Text style={styles.doctorTitle}>Check with your doctor</Text>
+                      <Text style={styles.doctorBody}>Some health conditions need a fluid limit. If your doctor gave you a daily amount, set that number here.</Text>
+                    </View>
+                  )}
+                  <View style={styles.breakdown}>
+                    <Text style={styles.breakdownTitle}>How we worked it out</Text>
+                    {target.parts.map((part) => (
+                      <View key={part.label} style={styles.breakdownRow}>
+                        <Text style={styles.breakdownLabel}>{part.label}</Text>
+                        <Text style={styles.breakdownValue}>{target.parts[0] === part ? '' : part.ml < 0 ? '− ' : '+ '}{formatWaterAmount(Math.abs(Math.round(part.ml)), unit)}</Text>
+                      </View>
+                    ))}
+                    <View style={[styles.breakdownRow, styles.breakdownTotal]}>
+                      <Text style={styles.breakdownTotalLabel}>Your goal</Text>
+                      <Text style={styles.breakdownTotalLabel}>{formatWaterAmount(target.goalMl, unit)}</Text>
+                    </View>
+                  </View>
+                  {goal !== target.goalMl && (
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => { setGoalTouched(true); setGoal(suggestion); }}
-                      style={[styles.suggestion, goal === suggestion && styles.suggestionActive]}
+                      onPress={() => { setGoalTouched(false); setGoal(target.goalMl); }}
+                      style={styles.suggestion}
                     >
-                      <Text style={styles.suggestionText}>
-                        {goal === suggestion ? '✓ ' : ''}Suggested for you: {formatWaterAmount(suggestion, unit)}
-                      </Text>
+                      <Text style={styles.suggestionText}>Use my personalized goal: {formatWaterAmount(target.goalMl, unit)}</Text>
                     </Pressable>
                   )}
                 </Question>
@@ -365,8 +407,8 @@ export default function SetupRoute() {
             ) : (
               <>
                 <PrimaryButton label="Continue" disabled={saving} onPress={step === 'body' ? continueFromBody : () => go(1)} />
-                {(step === 'name' || step === 'gender' || step === 'body') && (
-                  <TextButton label="Skip" disabled={saving} onPress={() => { if (step === 'body') setBody({ age: '', heightCm: '', weightKg: '' }); go(1); }} />
+                {(step === 'name' || step === 'gender' || step === 'body' || step === 'health') && (
+                  <TextButton label="Skip" disabled={saving} onPress={() => { if (step === 'body') setBody({ age: '', heightCm: '', weightKg: '' }); if (step === 'health') setCondition('none'); go(1); }} />
                 )}
               </>
             )}
@@ -415,7 +457,7 @@ function Question({ emoji, title, hint, children }: { emoji: string; title: stri
   );
 }
 
-function Choice({ label, selected, compact = false, onPress }: { label: string; selected: boolean; compact?: boolean; onPress: () => void }) {
+function Choice({ label, detail, selected, compact = false, onPress }: { label: string; detail?: string; selected: boolean; compact?: boolean; onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="radio"
@@ -424,7 +466,10 @@ function Choice({ label, selected, compact = false, onPress }: { label: string; 
       style={({ pressed }) => [styles.choice, compact && styles.choiceCompact, selected && styles.choiceSelected, pressed && styles.pressed]}
     >
       {!compact && <View style={[styles.radio, selected && styles.radioSelected]}>{selected && <View style={styles.radioDot} />}</View>}
-      <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text>
+      <View style={styles.choiceCopy}>
+        <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text>
+        {detail && <Text style={styles.choiceDetail}>{detail}</Text>}
+      </View>
     </Pressable>
   );
 }
@@ -594,7 +639,19 @@ const styles = StyleSheet.create({
   },
   choiceCompact: { flex: 1, justifyContent: 'center', paddingHorizontal: 8, minHeight: 50 },
   choiceSelected: { borderColor: plum, backgroundColor: '#F1E4F8' },
+  choiceCopy: { flexShrink: 1, paddingVertical: 8 },
   choiceText: { color: ink, fontSize: 17, fontWeight: '600' },
+  choiceDetail: { color: muted, fontSize: 14, marginTop: 2 },
+  doctor: { padding: 14, borderRadius: 16, backgroundColor: '#FCE8EA', borderWidth: 1, borderColor: '#E7A3AC', gap: 4 },
+  doctorTitle: { color: '#8E2337', fontSize: 16, fontWeight: '800' },
+  doctorBody: { color: '#6B2433', fontSize: 14, lineHeight: 20 },
+  breakdown: { padding: 14, borderRadius: 16, backgroundColor: '#F6EEFA', gap: 6 },
+  breakdownTitle: { color: ink, fontSize: 14, fontWeight: '800', marginBottom: 2 },
+  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  breakdownLabel: { flexShrink: 1, color: muted, fontSize: 14 },
+  breakdownValue: { color: ink, fontSize: 14, fontWeight: '700' },
+  breakdownTotal: { marginTop: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#E1D0EA' },
+  breakdownTotalLabel: { color: ink, fontSize: 15, fontWeight: '800' },
   choiceTextSelected: { fontWeight: '800' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#B79CC4', alignItems: 'center', justifyContent: 'center' },
   radioSelected: { borderColor: plum },
@@ -652,12 +709,12 @@ const styles = StyleSheet.create({
   },
   bodyInput: { flex: 1, minWidth: 0, paddingHorizontal: 10, color: ink, fontSize: 19, fontWeight: '700', textAlign: 'center' },
   bodyUnit: { paddingRight: 10, color: muted, fontSize: 13, fontWeight: '600' },
-  goalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  goalValue: { flex: 1, textAlign: 'center', color: ink, fontSize: 32, fontWeight: '800' },
-  round: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EEDFF7' },
+  goalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  goalValue: { flex: 1, textAlign: 'center', color: ink, fontSize: 30, fontWeight: '800' },
+  goalUnit: { fontSize: 16, fontWeight: '700', color: muted },
+  round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EEDFF7' },
   roundText: { color: ink, fontSize: 30, fontWeight: '500', lineHeight: 34 },
   suggestion: { alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 9, borderRadius: 18, borderWidth: 1, borderColor: '#D9C4E6', backgroundColor: '#FFFFFF' },
-  suggestionActive: { borderColor: plum, backgroundColor: '#F1E4F8' },
   suggestionText: { color: plum, fontSize: 15, fontWeight: '700' },
   windowRow: { gap: 12 },
   windowField: { gap: 6 },

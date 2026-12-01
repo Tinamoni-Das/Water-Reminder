@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { goalForDay, parseWaterAmount, type HydrationPreferences, type WaterUnit } from './hydration-preferences';
+import { goalForDay, parseWaterAmount, type GoalMode, type HydrationPreferences, type WaterUnit } from './hydration-preferences';
 import type { Profile } from './profile';
 
 export const DEFAULT_WATER_AMOUNT_ML = 200;
@@ -86,6 +86,7 @@ export function saveHydrationPreference(change: {
   unit?: WaterUnit;
   profile?: Profile;
   setupComplete?: true;
+  goalMode?: GoalMode;
 }) {
   return queueOperation(async () => {
     const current = await loadHydrationPreferences();
