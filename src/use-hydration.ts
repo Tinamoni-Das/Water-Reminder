@@ -17,7 +17,7 @@ import {
   type WaterDay,
 } from './hydration-log';
 import { DEFAULT_DAILY_GOAL_ML, goalForDay, type GoalMode, type HydrationPreferences, type WaterUnit } from './hydration-preferences';
-import { personalTarget } from './hydration-target';
+import { dailyLimit, personalTarget } from './hydration-target';
 import type { Profile } from './profile';
 
 // Taps closer together than this are treated as an accidental double tap.
@@ -38,6 +38,10 @@ export function useHydration() {
   const lastAddAt = useRef(0);
   const undoing = useRef(false);
   const todaysAdds = addedStack.filter((drink) => drink.day === day);
+  const goalMl = preferences ? goalForDay(preferences.goals, day) : DEFAULT_DAILY_GOAL_ML;
+  const limitMl = dailyLimit(preferences?.profile, goalMl);
+  const todaysTotal = snapshot?.day === day ? snapshot.water.total : undefined;
+  const limitReached = todaysTotal !== undefined && todaysTotal >= limitMl;
   const undoTarget = todaysAdds.at(-1);
 
   useEffect(() => {
@@ -108,7 +112,8 @@ export function useHydration() {
 
   async function addWater(vessel: Vessel) {
     const amountMl = vesselSizes?.[vessel];
-    if (amountMl === undefined) return;
+    // Once today's limit is reached, no more drinks can be added (Undo still works).
+    if (amountMl === undefined || limitReached) return;
     // Checked against a ref so two taps in the same frame cannot both pass.
     const now = Date.now();
     if (now - lastAddAt.current < ADD_COOLDOWN_MS) return;
@@ -207,7 +212,9 @@ export function useHydration() {
     correctEntry,
     vesselSizes,
     updateVesselSizes,
-    goalMl: preferences ? goalForDay(preferences.goals, day) : DEFAULT_DAILY_GOAL_ML,
+    goalMl,
+    limitMl,
+    limitReached,
     preferences,
     preferencesError,
     retryPreferences: () => setPreferencesAttempt((attempt) => attempt + 1),

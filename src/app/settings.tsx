@@ -9,7 +9,7 @@ import { AppTabs } from '../app-tabs';
 import { DrinkSizesSheet } from '../drink-sizes-sheet';
 import { VESSELS } from '../hydration-log';
 import { useHydrationData } from '../hydration-provider';
-import { activities, conditions, personalTarget } from '../hydration-target';
+import { activities, conditions, dailyLimit, personalTarget } from '../hydration-target';
 import { companionForProfile, parseProfileValue, type Gender, type ProfileField } from '../profile';
 
 const units: WaterUnit[] = ['mL', 'oz'];
@@ -106,6 +106,7 @@ export default function SettingsRoute() {
                   {target.parts.map((part, index) => (
                     <Text key={part.label} style={styles.hint}>{index ? (part.ml < 0 ? '− ' : '+ ') : ''}{part.label}: {formatWaterAmount(Math.abs(Math.round(part.ml)), unit)}</Text>
                   ))}
+                  <Text style={styles.hint}>Safe daily limit: {formatWaterAmount(dailyLimit(profile, goalMl), unit)}. Drinks can’t be added past it.</Text>
                   {target.needsDoctor && (
                     <Text style={styles.doctor}>You told us about a health condition. Follow your doctor’s daily fluid amount if they gave you one.</Text>
                   )}

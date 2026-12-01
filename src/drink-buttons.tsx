@@ -9,10 +9,12 @@ export const vesselNames: Record<Vessel, string> = { cup: 'Cup', glass: 'Glass',
 const ink = '#4B235D';
 const water = '#B9A0EE';
 
-export function DrinkButtons({ sizes, unit, coolingDown, onAdd, onEdit }: {
+export function DrinkButtons({ sizes, unit, coolingDown, locked = false, onAdd, onEdit }: {
   sizes: VesselSizes | undefined;
   unit: WaterUnit;
   coolingDown: boolean;
+  /** The daily limit is reached, so drinks can't be added. */
+  locked?: boolean;
   onAdd: (vessel: Vessel) => void;
   onEdit: (vessel: Vessel) => void;
 }) {
@@ -25,6 +27,7 @@ export function DrinkButtons({ sizes, unit, coolingDown, onAdd, onEdit }: {
           amountMl={sizes?.[vessel]}
           unit={unit}
           coolingDown={coolingDown}
+          locked={locked}
           onAdd={onAdd}
           onEdit={onEdit}
         />
@@ -33,11 +36,12 @@ export function DrinkButtons({ sizes, unit, coolingDown, onAdd, onEdit }: {
   );
 }
 
-function DrinkButton({ vessel, amountMl, unit, coolingDown, onAdd, onEdit }: {
+function DrinkButton({ vessel, amountMl, unit, coolingDown, locked, onAdd, onEdit }: {
   vessel: Vessel;
   amountMl: number | undefined;
   unit: WaterUnit;
   coolingDown: boolean;
+  locked: boolean;
   onAdd: (vessel: Vessel) => void;
   onEdit: (vessel: Vessel) => void;
 }) {
@@ -55,8 +59,8 @@ function DrinkButton({ vessel, amountMl, unit, coolingDown, onAdd, onEdit }: {
       accessibilityRole="button"
       accessibilityLabel={`Add a ${vesselNames[vessel].toLowerCase()}, ${amount}`}
       accessibilityHint="Long press to change its size."
-      accessibilityState={{ disabled: amountMl === undefined, busy: coolingDown }}
-      disabled={amountMl === undefined}
+      accessibilityState={{ disabled: amountMl === undefined || locked, busy: coolingDown }}
+      disabled={amountMl === undefined || locked}
       delayLongPress={450}
       onPressIn={() => springTo(1)}
       onPressOut={() => springTo(0)}
@@ -67,11 +71,13 @@ function DrinkButton({ vessel, amountMl, unit, coolingDown, onAdd, onEdit }: {
       <Animated.View style={[
         styles.button,
         coolingDown && styles.cooling,
+        locked && styles.locked,
         { transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] }) }] },
       ]}>
         <View style={styles.glyph}><VesselGlyph vessel={vessel} /></View>
         <Text style={styles.name}>{vesselNames[vessel]}</Text>
         <Text style={styles.amount}>{amount}</Text>
+        {locked && <View style={styles.lockBadge}><Text accessible={false} style={styles.lockText}>🔒</Text></View>}
       </Animated.View>
     </Pressable>
   );
@@ -118,6 +124,9 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   cooling: { opacity: 0.6 },
+  locked: { opacity: 0.5, backgroundColor: 'rgba(240, 228, 236, 0.92)' },
+  lockBadge: { position: 'absolute', top: 6, right: 8 },
+  lockText: { fontSize: 13 },
   glyph: { height: 30, justifyContent: 'flex-end', alignItems: 'center' },
   name: { marginTop: 5, color: ink, fontSize: 17, fontWeight: '800' },
   amount: { marginTop: 1, color: '#765781', fontSize: 15, fontWeight: '600' },

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { companionLayers, type Sprite } from './hydration-character-art';
+import { HydrationDrown } from './hydration-drown';
 import { HydrationFloat, swimRing as ring } from './hydration-float';
 import { type Companion, hydrationPose } from './hydration-scene';
 
@@ -34,9 +35,10 @@ const foam = require('../assets/hydration/layers/foam.png');
 const cycle = Array.from({ length: 17 }, (_, step) => step / 16);
 const sine = cycle.map((phase) => Math.sin(phase * 2 * Math.PI));
 
-export function HydrationArtwork({ total, goal, companion, animateEntry, stage }: {
+export function HydrationArtwork({ total, goal, limit, companion, animateEntry, stage }: {
   total: number | undefined;
   goal: number;
+  limit: number;
   companion: Companion;
   animateEntry: boolean;
   stage: LayoutRectangle | undefined;
@@ -55,6 +57,7 @@ export function HydrationArtwork({ total, goal, companion, animateEntry, stage }
         <BeachStage
           total={total}
           goal={goal}
+          limit={limit}
           companion={companion}
           stage={stage}
           width={size.width}
@@ -67,9 +70,10 @@ export function HydrationArtwork({ total, goal, companion, animateEntry, stage }
   );
 }
 
-function BeachStage({ total, goal, companion, stage, width, height, animate, motionEnabled }: {
+function BeachStage({ total, goal, limit, companion, stage, width, height, animate, motionEnabled }: {
   total: number | undefined;
   goal: number;
+  limit: number;
   companion: Companion;
   stage: LayoutRectangle;
   width: number;
@@ -78,7 +82,7 @@ function BeachStage({ total, goal, companion, stage, width, height, animate, mot
   motionEnabled: boolean;
 }) {
   const fraction = total === undefined ? 0 : Math.min(total / goal, 1);
-  const pose = total === undefined ? 'dry' : hydrationPose(total, goal);
+  const pose = total === undefined ? 'dry' : hydrationPose(total, goal, limit);
 
   // Track pose and total changes during render so each one can trigger a single reaction.
   const [seen, setSeen] = useState({ pose, total, companion, pops: 0, splashes: 0 });
@@ -205,15 +209,14 @@ function BeachStage({ total, goal, companion, stage, width, height, animate, mot
           { scaleX: squash.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) },
         ],
       }]}>
-        {pose === 'burst' ? (
-          // The pop is its own animation, so it skips the squash-and-pop pose swap.
-          <HydrationFloat
-            key={`${companion}:burst:${seen.pops}`}
+        {pose === 'drowning' ? (
+          // The ring pop and fall are their own animation, so they skip the squash-and-pop pose swap.
+          <HydrationDrown
+            key={`${companion}:drowning:${seen.pops}`}
             companion={companion}
             scale={scale}
+            animate={seen.pops > 0 && animate}
             motionEnabled={motionEnabled}
-            burst
-            animateBurst={seen.pops > 0 && animate}
           />
         ) : (
           <PosePop key={`${companion}:${pose}:${seen.pops}`} pop={seen.pops > 0 && animate} lift={pose === 'floating' ? 34 * scale : 8 * scale}>
@@ -370,7 +373,7 @@ export function CompanionFigure({ companion, pose = 'waist', height }: {
 
 function StandingCompanion({ companion, pose, scale }: {
   companion: Companion;
-  pose: Exclude<Pose, 'floating' | 'burst'>;
+  pose: Exclude<Pose, 'floating' | 'drowning'>;
   scale: number;
 }) {
   const art = companionLayers[companion];

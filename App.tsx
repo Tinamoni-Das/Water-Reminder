@@ -16,20 +16,33 @@ import { formatWaterAmount } from './src/hydration-preferences';
 import { useHydrationData } from './src/hydration-provider';
 import { companionForProfile } from './src/profile';
 import { UndoToast } from './src/undo-toast';
-import { DAILY_LIMIT_ML } from './src/hydration-scene';
 import { OverLimitWarning } from './src/over-limit-warning';
 
 export default function App() {
   const {
-    total, goalMl, unit, preferences, preferencesError, animatePoseEntry, error,
+    total, goalMl, limitMl, limitReached, unit, preferences, preferencesError, animatePoseEntry, error,
     addWater, lastAdded, undoCount, undoWater, coolingDown, vesselSizes, updateVesselSizes,
   } = useHydrationData();
   const [editingSizes, setEditingSizes] = useState(false);
   const [artworkStage, setArtworkStage] = useState<LayoutRectangle>();
   const companion = companionForProfile(preferences?.profile);
   const remaining = total === undefined ? undefined : Math.max(goalMl - total, 0);
-  const overLimit = total !== undefined && total > DAILY_LIMIT_ML;
   const remainingLabel = remaining === undefined ? '-' : `${formatWaterAmount(remaining, unit)} remaining`;
+  const drinkArea = (
+    <>
+      <Text accessibilityRole="header" style={[styles.drinkHeading, limitReached && styles.lockedHeading]}>
+        {limitReached ? 'Limit reached for today' : 'Add a drink'}
+      </Text>
+      <DrinkButtons
+        sizes={vesselSizes}
+        unit={unit}
+        coolingDown={coolingDown}
+        locked={limitReached}
+        onAdd={(vessel) => void addWater(vessel)}
+        onEdit={() => setEditingSizes(true)}
+      />
+    </>
+  );
 
   return (
     <View style={styles.background}>
@@ -37,6 +50,7 @@ export default function App() {
         <HydrationArtwork
           total={total}
           goal={goalMl}
+          limit={limitMl}
           companion={companion}
           animateEntry={animatePoseEntry}
           stage={artworkStage}
@@ -49,7 +63,7 @@ export default function App() {
               {total === undefined ? '-' : formatWaterAmount(total, unit)}
             </Text>
             <Text style={styles.remainingValue}>
-              {overLimit ? 'Over your daily limit' : remaining === 0 ? 'Goal reached' : remainingLabel}
+              {limitReached ? 'Daily limit reached' : remaining === 0 ? 'Goal reached' : remainingLabel}
             </Text>
             <Text style={styles.goalValue}>Goal: {formatWaterAmount(goalMl, unit)}</Text>
             {error && (
@@ -63,34 +77,28 @@ export default function App() {
           onLayout={({ nativeEvent }) => setArtworkStage(nativeEvent.layout)}
         />
         <View style={styles.bottomArea}>
-          <Text accessibilityRole="header" style={styles.drinkHeading}>Add a drink</Text>
-          <DrinkButtons
-            sizes={vesselSizes}
-            unit={unit}
-            coolingDown={coolingDown}
-            onAdd={(vessel) => void addWater(vessel)}
-            onEdit={() => setEditingSizes(true)}
-          />
+          {limitReached ? (
+            <OverLimitWarning unit={unit} limitMl={limitMl}>{drinkArea}</OverLimitWarning>
+          ) : drinkArea}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Edit drink sizes"
+            accessibilityLabel="Customize, edit bottle size"
             disabled={!vesselSizes}
             hitSlop={6}
             onPress={() => setEditingSizes(true)}
             style={({ pressed }) => [styles.editSizes, pressed && styles.editPressed]}
           >
             <Text accessible={false} style={styles.editIcon}>✎</Text>
-            <Text style={styles.editText}>Edit drink sizes</Text>
+            <Text style={styles.editText}>Customize <Text style={styles.editDetail}>(edit bottle size)</Text></Text>
           </Pressable>
           <AppTabs selected="hydration" />
         </View>
-        {overLimit && <OverLimitWarning unit={unit} top={(artworkStage?.y ?? 0) + 62} />}
         <UndoToast
           drink={lastAdded}
           count={undoCount}
           unit={unit}
           top={(artworkStage?.y ?? 0) + 6}
-          persist={overLimit}
+          persist={limitReached}
           onUndo={() => void undoWater()}
         />
       </SafeAreaView>
@@ -191,5 +199,12 @@ const styles = StyleSheet.create({
     color: '#6F3676',
     fontSize: 15,
     fontWeight: '700',
+  },
+  editDetail: {
+    fontWeight: '500',
+    color: '#7D5A86',
+  },
+  lockedHeading: {
+    color: '#A3172C',
   },
 });

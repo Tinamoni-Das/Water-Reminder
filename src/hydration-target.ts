@@ -108,3 +108,24 @@ function bodyWeight(profile: Profile | undefined): { kg: number; label: string }
 function round(value: number) {
   return Number.isInteger(value) ? value : Math.round(value * 10) / 10;
 }
+
+/**
+ * The most water to log in one day before the app stops adding drinks. Smaller bodies and
+ * older kidneys handle less, so it follows age and weight (general guidance, not medical advice).
+ * It always leaves at least 1 L of room above the person's goal.
+ */
+export function dailyLimit(profile: Profile | undefined, goalMl: number): number {
+  const age = profile?.age;
+  let limit: number;
+  if (age !== undefined && age < 4) limit = 1800;
+  else if (age !== undefined && age < 9) limit = 2500;
+  else if (age !== undefined && age < 14) limit = 3500;
+  else {
+    const weight = bodyWeight(profile)?.kg;
+    const older = age !== undefined && age >= 65;
+    const perKg = older ? 60 : 70;
+    const [min, max] = older ? [3000, 5000] : age !== undefined && age < 18 ? [3500, 5000] : [3500, 6000];
+    limit = weight ? Math.min(max, Math.max(min, weight * perKg)) : older ? 4000 : 5000;
+  }
+  return Math.round(Math.max(limit, goalMl + 1000) / 100) * 100;
+}
