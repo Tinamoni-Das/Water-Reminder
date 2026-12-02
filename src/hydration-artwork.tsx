@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 
 import { companionLayers, type Sprite } from './hydration-character-art';
-import { HydrationDrown } from './hydration-drown';
+import { FLOOD_MS, floodOffset, HydrationDrown } from './hydration-drown';
 import { HydrationFloat, swimRing as ring } from './hydration-float';
 import { type Companion, hydrationPose } from './hydration-scene';
 
@@ -126,6 +126,22 @@ function BeachStage({ total, goal, limit, companion, stage, width, height, anima
     return () => bounce.stop();
   }, [seen.splashes, squash]);
 
+  // One timeline for the flood scene, shared by the companion and the sea drawn in front of them.
+  const drowning = pose === 'drowning';
+  const playFlood = drowning && seen.pops > 0 && animate;
+  const [flood] = useState(() => new Animated.Value(drowning ? 1 : 0));
+  // Layout effect, so the first flooded frame starts at the beginning instead of flashing the end.
+  useLayoutEffect(() => {
+    if (!playFlood) {
+      flood.setValue(1);
+      return;
+    }
+    flood.setValue(0);
+    const run = Animated.timing(flood, { toValue: 1, duration: FLOOD_MS, easing: Easing.linear, isInteraction: false, useNativeDriver: nativeDriver });
+    run.start();
+    return () => run.stop();
+  }, [flood, playFlood, seen.pops]);
+
   const swell = useLoop(motionEnabled, 4200);
   const scale = Math.min(stage.width / 466, stage.height / 570) * CHARACTER_SIZE;
   const ground = stage.y + stage.height * 0.95;
@@ -153,11 +169,11 @@ function BeachStage({ total, goal, limit, companion, stage, width, height, anima
   // When the beach is under water, the calmer open-sea painting takes over.
   const deepShown = level.interpolate({ inputRange: [0.28, 0.42], outputRange: [0, 1], extrapolate: 'clamp' });
   // Once the tide is around the companion, the water deepens: waist at 50%, floating at the goal.
-  const depth = Animated.add(level.interpolate({
+  const depth = Animated.add(Animated.add(level.interpolate({
     inputRange: [0, 0.25, 0.5, 1],
     outputRange: [ground - 4 * scale, ground - 14 * scale, ground - 150 * scale, ground - 192 * scale],
     extrapolate: 'clamp',
-  }), Animated.multiply(wash, 0.6));
+  }), Animated.multiply(wash, 0.6)), drowning ? floodOffset(flood, scale) : 0);
   const foamInFront = level.interpolate({ inputRange: [0, 0.21, 0.25, 1], outputRange: [0, 0, 1, 1], extrapolate: 'clamp' });
 
   const character = {
@@ -215,7 +231,8 @@ function BeachStage({ total, goal, limit, companion, stage, width, height, anima
             key={`${companion}:drowning:${seen.pops}`}
             companion={companion}
             scale={scale}
-            animate={seen.pops > 0 && animate}
+            t={flood}
+            animate={playFlood}
             motionEnabled={motionEnabled}
           />
         ) : (

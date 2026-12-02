@@ -41,7 +41,7 @@ export function useHydration() {
   const goalMl = preferences ? goalForDay(preferences.goals, day) : DEFAULT_DAILY_GOAL_ML;
   const limitMl = dailyLimit(preferences?.profile, goalMl);
   const todaysTotal = snapshot?.day === day ? snapshot.water.total : undefined;
-  const limitReached = todaysTotal !== undefined && todaysTotal >= limitMl;
+  const limitReached = todaysTotal !== undefined && todaysTotal > limitMl;
   const undoTarget = todaysAdds.at(-1);
 
   useEffect(() => {
@@ -112,7 +112,7 @@ export function useHydration() {
 
   async function addWater(vessel: Vessel) {
     const amountMl = vesselSizes?.[vessel];
-    // Once today's limit is reached, no more drinks can be added (Undo still works).
+    // Once today's total goes past the limit, no more drinks can be added (Undo still works).
     if (amountMl === undefined || limitReached) return;
     // Checked against a ref so two taps in the same frame cannot both pass.
     const now = Date.now();
