@@ -26,6 +26,26 @@ const cycle = Array.from({ length: 17 }, (_, step) => step / 16);
 const bobOffsets = cycle.map((phase) => -2 * Math.sin(phase * 2 * Math.PI));
 const rippleOpacity = cycle.map((phase) => 1 - 0.18 * Math.sin(phase * Math.PI) ** 2);
 
+/** Where the seated (in the ring) drawings sit, in the companion's 348×540 box. */
+export function seatedLayout(companion: Companion, scale: number) {
+  const art = seated[companion];
+  const illustrationScale = 0.88;
+  const position = (x: number, y: number, width: number, height: number) => ({
+    position: 'absolute' as const,
+    left: (art.x + x * illustrationScale) * scale,
+    top: (37 + y * illustrationScale) * scale,
+    width: width * illustrationScale * scale,
+    height: height * illustrationScale * scale,
+  });
+  return {
+    art,
+    position,
+    head: position(65, 0, 288, 230),
+    body: position(50, 158, 392, 330),
+    ringBox: position(13, 228, 452, 182),
+  };
+}
+
 /** The companion lounging in the swim ring at the goal. */
 export function HydrationFloat({ companion, scale, motionEnabled }: {
   companion: Companion;
@@ -49,16 +69,7 @@ export function HydrationFloat({ companion, scale, motionEnabled }: {
     return () => idle.stop();
   }, [motionEnabled, phase]);
 
-  const art = seated[companion];
-  const illustrationScale = 0.88;
-  const position = (x: number, y: number, width: number, height: number) => ({
-    position: 'absolute' as const,
-    left: (art.x + x * illustrationScale) * scale,
-    top: (37 + y * illustrationScale) * scale,
-    width: width * illustrationScale * scale,
-    height: height * illustrationScale * scale,
-  });
-  const ringBox = position(13, 228, 452, 182);
+  const { art, position, ringBox } = seatedLayout(companion, scale);
   return (
     <>
       <Animated.Image accessible={false} source={ripple} fadeDuration={0} resizeMode="stretch"
